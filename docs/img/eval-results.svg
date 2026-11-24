@@ -47,7 +47,7 @@
 <text x="0" y="380" class="label">tool_failure</text>
 <rect x="170" y="366" width="353.3" height="16" fill="#cc766b"/>
 <text x="529.3" y="379" class="value">2</text>
-<rect x="170" y="384" width="353.3" height="16" fill="#53a670"/>
-<text x="529.3" y="397" class="value">2</text>
+<rect x="170" y="384" width="0.0" height="16" fill="#53a670"/>
+<text x="176.0" y="397" class="value">0</text>
 <line x1="170" y1="36" x2="170" y2="416" class="axis"/>
 </svg>
