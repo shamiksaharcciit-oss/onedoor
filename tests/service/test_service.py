@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
+from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
@@ -675,4 +677,57 @@ def test_a_resume_key_over_http_finds_its_own_pending_proposal(client: TestClien
     ).json()
     assert unrelated["approval_id"] != first["approval_id"], (
         "a different tool_call_id is a different call and must still propose fresh"
+    )
+
+
+# --- the body's own numeric parsing (parse_float=Decimal) ----------------------------
+
+
+def test_the_bodys_params_keep_every_digit_the_wire_sent_not_just_a_doubles(
+    client: TestClient,
+) -> None:
+    """`/v1/decide`'s `body: DecideBody` parameter is bound by FastAPI/Pydantic's
+    own automatic body parsing, which -- like stdlib `json.loads`'s own default --
+    hands every JSON float to Python's native `float` (an IEEE double) before
+    `ActionRequest` ever sees it. 0.12.1's own fix (`Decimal(repr(value))`) recovers
+    the double's OWN text exactly, but it cannot recover digits the double never had
+    room for in the first place: a wire value carrying more significant digits than
+    a double holds is silently rounded away before 0.12.1's fix ever runs.
+
+    Every other JSON ingress in this codebase already parses with
+    `parse_float=Decimal` for exactly this reason; this route's own body, bound by
+    FastAPI rather than an explicit `json.loads` call, was the one ingress still
+    missing it -- flagged in advance by
+    test_params_float_normalization.py's own
+    test_a_decimal_valued_digest_is_stable_across_two_runs docstring as "the HTTP
+    body's own future... 0.13, parse_float=Decimal".
+
+    Sent as a raw body (not the `json=` kwarg, which would round the literal to a
+    float before it ever left this test) so the exact digits on the wire are
+    controlled here.
+    """
+    raw = b'{"action_type": "money.transfer", "params": {"amount_eur": 1234.100000000000000012345}}'
+    r = client.post(
+        "/v1/decide",
+        content=raw,
+        headers={**_h("dkey"), "Content-Type": "application/json"},
+    )
+    assert r.status_code == 200
+    approval_id = r.json()["approval_id"]
+    assert approval_id is not None
+
+    engine = client.app.state.engine  # type: ignore[attr-defined]
+    row = engine.conn.execute(
+        "SELECT request_json FROM approvals WHERE id=?", (approval_id,)
+    ).fetchone()
+    # `params_raw` (the verbatim-text provenance field, E10) ALREADY carries every
+    # digit the wire sent -- that is a separate capture, not this fix, and checking
+    # it would pass regardless of whether `params` itself kept its precision. What
+    # the engine actually evaluates against (bounds, caps, resume_digest, ...) is
+    # `params`, so that is the field this test reads back.
+    stored = json.loads(row["request_json"], parse_float=Decimal)
+    assert stored["params"]["amount_eur"] == Decimal("1234.100000000000000012345"), (
+        "the wire's own extra significant digits must survive into `params` -- what "
+        "the engine actually evaluates -- not be rounded away by a float round-trip "
+        f"first: {stored['params']['amount_eur']!r}"
     )

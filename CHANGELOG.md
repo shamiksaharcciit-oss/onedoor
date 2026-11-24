@@ -17,6 +17,22 @@ unrelated proposal on every retry instead of finding the one it already made.
 semantics themselves are unchanged, the same ones `OneDoorMiddleware` has used since
 0.12.
 
+### Fixed — `/v1/decide`'s own body now parses numbers with full precision
+
+`/v1/decide`'s `body: DecideBody` parameter was bound by FastAPI/Pydantic's own
+automatic body parsing, which -- like `json.loads`'s own default -- hands every JSON
+float to Python's native `float` (an IEEE double) before `ActionRequest` ever sees it.
+0.12.1's own fix (`Decimal(repr(value))`) recovers the double's own text exactly, but
+cannot recover a digit the double never had room for in the first place: a wire value
+carrying more significant digits than a double holds was silently rounded away before
+that fix ever ran, so the engine evaluated (and recorded) a value the caller never
+sent. Every other JSON ingress in this codebase already parses with
+`parse_float=Decimal` for exactly this reason; this route's own body was the one
+ingress still missing it, because FastAPI's automatic binding never calls
+`json.loads` directly. The body is now parsed the same way as every other ingress,
+before `DecideBody` ever sees it; a malformed body still gets the same `422` shape
+as before.
+
 ## 0.12.1 — 2026-11-24
 
 ### Fixed — a float nested in a dict or a list, with a resume key, crashed instead of holding

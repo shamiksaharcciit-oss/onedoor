@@ -81,6 +81,13 @@ curl.exe --% -s -X POST localhost:8470/v1/report -H "Authorization: Bearer svc-k
 that is never reported stays in the audit log as "intended, unconfirmed" —
 alert on those.
 
+A numeric `params` value is parsed from the request body with its full
+precision, not rounded to a double first — the same guarantee every other
+JSON boundary in this service already gives a `Decimal`. A caller with a
+genuine need for more than double precision (a sub-cent ledger amount, say)
+is evaluated and recorded exactly as sent, not as whatever a 64-bit float
+happened to round it to.
+
 ### Resuming a retried call (`thread_id`/`tool_call_id`)
 
 A caller that may retry its own tool call — a LangGraph-style agent, or

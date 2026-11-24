@@ -49,6 +49,7 @@ every path that writes it.
 from __future__ import annotations
 
 import hmac
+import json
 import logging
 import os
 import re
@@ -62,8 +63,9 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from onedoor.guardrail import approval_link, approvals, audit, killswitch, policy_loader
 from onedoor.guardrail import rebuild as rebuild_module
@@ -380,6 +382,42 @@ async def raw_params(request: Request) -> str | None:
         return None
 
 
+async def decide_body(request: Request) -> DecideBody:
+    """`/v1/decide`'s own body, parsed with `parse_float=Decimal` (E10) -- every
+    other JSON ingress in this codebase already does this.
+    FastAPI's own automatic `body: DecideBody` binding hands a JSON float to
+    Python's native `float` first, exactly like `json.loads`'s own default, and
+    `ActionRequest`'s `Decimal(repr(value))` normalisation downstream (0.12.1)
+    cannot recover a digit the resulting double never had room for in the first
+    place. Parsing the raw text as Decimal here closes the one JSON ingress in
+    this codebase that was still missing it.
+
+    Raises the same shape FastAPI's own body validation would have (a 422 with
+    `detail: [{"loc": ["body", ...], "type": ..., "msg": ...}]`), so a caller
+    cannot tell this body is parsed any differently than before.
+    """
+    raw = await request.body()
+    try:
+        data = json.loads(raw, parse_float=Decimal)
+    except json.JSONDecodeError as exc:
+        raise RequestValidationError(
+            [
+                {
+                    "type": "json_invalid",
+                    "loc": ("body",),
+                    "msg": f"JSON decode error: {exc}",
+                    "input": raw.decode("utf-8", "replace"),
+                }
+            ]
+        ) from exc
+    try:
+        return DecideBody.model_validate(data)
+    except ValidationError as exc:
+        raise RequestValidationError(
+            [{**err, "loc": ("body", *err["loc"])} for err in exc.errors()]
+        ) from exc
+
+
 def _decide_reply(outcome: Any, state: EngineState) -> DecideReply:
     if isinstance(outcome, PermittedIntent):
         # Nothing is stashed: the `exec_intent` row IS the record of this permit, and
@@ -491,7 +529,7 @@ def create_app(
 
     @app.post("/v1/decide", response_model=DecideReply)
     def decide(
-        body: DecideBody,
+        body: DecideBody = Depends(decide_body),
         _key: str = Depends(require_decide),
         params_raw: str | None = Depends(raw_params),
     ) -> DecideReply:
