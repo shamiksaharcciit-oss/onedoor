@@ -81,6 +81,26 @@ curl.exe --% -s -X POST localhost:8470/v1/report -H "Authorization: Bearer svc-k
 that is never reported stays in the audit log as "intended, unconfirmed" —
 alert on those.
 
+### Resuming a retried call (`thread_id`/`tool_call_id`)
+
+A caller that may retry its own tool call — a LangGraph-style agent, or
+anything else that re-issues the same proposal after a crash, a timeout, or a
+restart — should pass `thread_id` and `tool_call_id` on the body:
+
+```jsonc
+{"action_type": "payments.transfer",
+ "params": {"payee": "acme", "amount_eur": 120},
+ "thread_id": "session-7291", "tool_call_id": "call-41"}
+```
+
+A second `/v1/decide` call at the same `(thread_id, tool_call_id)` finds the
+first call's own proposal rather than minting a second one — scoped to the
+caller's own authenticated key, so a different caller presenting the same
+pair learns and consumes nothing of it. Omit both fields for the previous
+behaviour: every call proposes fresh. `OneDoorMiddleware` has supplied this
+same pair since onedoor 0.12; this is the same mechanism available to a
+caller talking to the service directly over HTTP.
+
 ## Approvals
 
 ```bash

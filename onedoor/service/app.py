@@ -197,6 +197,16 @@ class DecideBody(BaseModel):
     otherwise accept (including a bool, itself an `int` subclass) are
     refused with `422`, matching what the MCP proxy's own `isinstance(x,
     int) and not isinstance(x, bool)` check already enforces."""
+    thread_id: str | None = None
+    """Same field as `decide_and_reserve`'s own `thread_id` kwarg (onedoor
+    0.12) -- half of a caller's resume key (e.g. LangGraph's own
+    `configurable.thread_id`). Absent means no resume-key checks run for
+    this call, the same default a 0.11.x caller already produces."""
+    tool_call_id: str | None = None
+    """Same field as `decide_and_reserve`'s own `tool_call_id` kwarg (onedoor
+    0.12) -- the other half of the resume key, the tool call this proposal
+    answers. Absent means no resume-key checks run for this call, the same
+    default a 0.11.x caller already produces."""
 
 
 class DecideReply(BaseModel):
@@ -515,6 +525,8 @@ def create_app(
                 config=state.config,
                 now=now,
                 principal=state.principal(_key),
+                thread_id=body.thread_id,
+                tool_call_id=body.tool_call_id,
             )
         reply = _decide_reply(outcome, state)
         record_decision(body.action_type, reply.decision, reply.reason, reply.effective_tier)

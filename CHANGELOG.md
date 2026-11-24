@@ -5,6 +5,18 @@ onedoor is the reference implementation of the AADP Internet-Draft
 [CONFORMANCE.md](CONFORMANCE.md). The ticket-by-ticket plan is kept privately,
 not in this repository.
 
+## 0.13.0 — Unreleased
+
+### Added — the resume key (`thread_id`/`tool_call_id`) reaches `/v1/decide` over HTTP
+
+`decide_and_reserve`'s own `thread_id`/`tool_call_id` keyword arguments (onedoor 0.12)
+were never wired to the HTTP decision service: a caller retrying a tool call through
+`/v1/decide` directly, rather than through `OneDoorMiddleware`, minted a brand new,
+unrelated proposal on every retry instead of finding the one it already made.
+`DecideBody` now carries both fields and passes them straight through; the resume
+semantics themselves are unchanged, the same ones `OneDoorMiddleware` has used since
+0.12.
+
 ## 0.12.1 — 2026-11-24
 
 ### Fixed — a float nested in a dict or a list, with a resume key, crashed instead of holding

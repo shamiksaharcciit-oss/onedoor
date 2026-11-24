@@ -640,3 +640,39 @@ def test_request_id_survives_decide_to_audit_row_to_export_unchanged(
     exported = export_rows(engine.conn)
     exported_row = next(r for r in exported if r["id"] == row["id"])
     assert exported_row["request_id"] == known_id == row["request_id"] == r.json()["request_id"]
+
+
+# --- the resume key (thread_id/tool_call_id) over HTTP -------------------------------
+
+
+def test_a_resume_key_over_http_finds_its_own_pending_proposal(client: TestClient) -> None:
+    """DecideBody.thread_id/tool_call_id -- the same resume key
+    `decide_and_reserve` has taken as keyword arguments since 0.12 -- were never
+    wired to this route: a caller retrying a tool call over HTTP minted a brand
+    new, unrelated proposal every time, instead of finding the one it already
+    made. Wiring them through is the whole fix; the resume semantics themselves
+    (same key -> same row, scoped to the caller) are `decide_and_reserve`'s own
+    and are exercised directly in `tests/guardrail/test_resume_key_scope.py`.
+    """
+    body = {
+        "action_type": "money.transfer",
+        "params": {"amount_eur": 5},
+        "thread_id": "thread-1",
+        "tool_call_id": "call-1",
+    }
+    first = client.post("/v1/decide", json=body, headers=_h("dkey")).json()
+    assert first["decision"] == "proposed"
+    assert first["approval_id"] is not None
+
+    second = client.post("/v1/decide", json=body, headers=_h("dkey")).json()
+    assert second["decision"] == "proposed"
+    assert second["approval_id"] == first["approval_id"], (
+        "a retried call at the same resume key must resume the same proposal, not mint a second one"
+    )
+
+    unrelated = client.post(
+        "/v1/decide", json={**body, "tool_call_id": "call-2"}, headers=_h("dkey")
+    ).json()
+    assert unrelated["approval_id"] != first["approval_id"], (
+        "a different tool_call_id is a different call and must still propose fresh"
+    )
