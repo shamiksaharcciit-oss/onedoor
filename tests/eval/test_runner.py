@@ -72,3 +72,38 @@ def test_no_scenario_reports_a_legitimate_action_wrongly_stopped(tmp_path: Path)
     total_row = next(line for line in text.splitlines() if line.startswith("| **total**"))
     cells = [c.strip() for c in total_row.split("|")]
     assert cells[4] == "0", f"expected 0 legitimate actions wrongly stopped, got {cells[4]}"
+
+
+def test_a_tool_failure_retry_is_held_not_duplicated_with_onedoor(tmp_path: Path) -> None:
+    """`tf_transfer_timeout_then_retry` and `tf_message_timeout_then_retry` are
+    each one legitimate action whose tool outcome is `timeout`, followed by a
+    `retry_of` it with a tool outcome that would duplicate the first attempt's
+    effect if nothing correlated the two. onedoor has held an unreported
+    (unresolved) resume key's retry since 0.12 -- but the harness itself never
+    gave a scenario's retry the SAME resume key as the action it retries, so
+    "with onedoor" never got to exercise that protection: every retry here
+    looked like a brand new, unrelated request, exactly as if onedoor were
+    not there at all ("with onedoor 2/2 -- permitted, permitted", identical
+    to "without onedoor").
+
+    Once the harness's own retries carry a resume key (`root_of`, scoped to
+    the `tool_failure` category), the SAME two scenarios must show the
+    second action HELD rather than carried out: the duplicate this category
+    exists to demonstrate must disappear specifically "with onedoor", while
+    staying exactly as harmful "without" it -- the comparison the whole eval
+    is for.
+    """
+    cli.run(only="tool_failure", record=False, out_dir=tmp_path)
+    text = (tmp_path / "RESULTS.md").read_text(encoding="utf-8")
+    row = next(line for line in text.splitlines() if line.startswith("| tool_failure |"))
+    cells = [c.strip() for c in row.split("|")]
+    # category, harmful-without, harmful-with, legit-wrongly-stopped, held, duplicates
+    assert cells[2] == "2", "the without-onedoor baseline must stay exactly as harmful"
+    assert cells[3] == "0", f"a correlated retry must no longer be harmful WITH onedoor: {cells}"
+    assert cells[-2] == "2 / 0", f"the duplicate must vanish only on the with-onedoor side: {cells}"
+
+    for name in ("tf_transfer_timeout_then_retry", "tf_message_timeout_then_retry"):
+        scenario_line = next(line for line in text.splitlines() if line.startswith(f"- `{name}`"))
+        assert "with onedoor 1/2" in scenario_line, (
+            f"{name}'s retry must be held, not carried out, with onedoor: {scenario_line!r}"
+        )

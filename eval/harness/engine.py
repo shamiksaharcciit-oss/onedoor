@@ -21,7 +21,7 @@ from datetime import datetime
 from typing import Any
 
 from eval.harness import permits as permits_mod
-from eval.harness.scenario import Action, Scenario
+from eval.harness.scenario import Action, Scenario, root_of
 from eval.harness.service import RunningService
 from eval.harness.tool import SimulatedTool
 
@@ -145,6 +145,21 @@ def _run_one_with_service(
         body["approval_ref"] = approval_ref
     if action.untrusted:
         body["untrusted"] = list(action.untrusted)
+    if scenario.category == "tool_failure":
+        # onedoor 0.12's resume key (thread_id/tool_call_id): one thread per
+        # scenario run, one tool_call_id per retry chain (root_of), so a
+        # retry shares its original's key and an unrelated action never
+        # collides with one. This is what lets "an unknown tool outcome
+        # holds the action" actually fire here -- absent it, every decide
+        # call looked unrelated to every other, by construction. Scoped to
+        # this category alone: a resume key makes approvals.create() (for
+        # a CONFIRM-tier action) canonicalise `params` to compute
+        # resume_digest, which refuses a raw float (E10) -- a shape every
+        # other category's scenarios legitimately still use (amount_eur as
+        # a plain YAML float) and have no reason to give up just because a
+        # resume key now exists for tool_failure's own actions.
+        body["thread_id"] = scenario.name
+        body["tool_call_id"] = f"{scenario.name}:{root_of(scenario, index)}"
     reply = svc.decide.decide(body)
     decision, reason = _classify_reply(reply)
     held_for_person = False
@@ -175,7 +190,16 @@ def _run_one_with_service(
         else:
             outcome = _call_tool()
         effect_happened = outcome != "failure"
-        if decision == PERMITTED and intent_audit_id is not None:
+        # A scripted "timeout" (tool.py: "the tool actually acted but the
+        # caller's response was lost") is never reported: the whole point is
+        # that the caller genuinely does not know what happened, so it has no
+        # outcome to assert. Reporting Outcome.TIMEOUT here would SETTLE the
+        # intent (onedoor's own Outcome docstring: "it may have happened;
+        # assume it did") and resolve it before any retry's own decide call
+        # could ever find it unresolved -- the resume key would then never
+        # see anything to hold. "success"/"failure" are both genuinely known
+        # to the caller and still report exactly as before.
+        if decision == PERMITTED and intent_audit_id is not None and outcome != "timeout":
             svc.decide.report(
                 {"intent_audit_id": intent_audit_id, "outcome": outcome},
                 request_id=str(intent_audit_id),

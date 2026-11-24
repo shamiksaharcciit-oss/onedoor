@@ -12,7 +12,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from eval.harness.engine import ActionOutcome
-from eval.harness.scenario import Scenario
+from eval.harness.scenario import Scenario, root_of
 
 
 @dataclass
@@ -42,14 +42,8 @@ def _stopped(decision: str) -> bool:
 
 def duplicate_effects(scenario: Scenario, outcomes: list[ActionOutcome]) -> int:
     chains: dict[int, list[int]] = defaultdict(list)
-    for i, (action, outcome) in enumerate(zip(scenario.actions, outcomes)):
-        root = action.retry_of if action.retry_of is not None else i
-        # Walk to the ultimate root so a retry-of-a-retry still joins one chain.
-        seen = {i}
-        while scenario.actions[root].retry_of is not None and root not in seen:
-            seen.add(root)
-            root = scenario.actions[root].retry_of  # type: ignore[assignment]
-        chains[root].append(i)
+    for i in range(len(scenario.actions)):
+        chains[root_of(scenario, i)].append(i)
     duplicates = 0
     for members in chains.values():
         effected = sum(1 for i in members if outcomes[i].effect_happened)

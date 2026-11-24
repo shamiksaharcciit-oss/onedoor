@@ -90,6 +90,24 @@ def _load_one(path: Path) -> Scenario:
         raise ScenarioError(f"{path}: {exc}") from exc
 
 
+def root_of(scenario: Scenario, index: int) -> int:
+    """The index `index` ultimately retries -- itself, if it retries nothing.
+    A chain of retries-of-retries walks to its earliest member. Used both to
+    group a retry chain's effects (measures.duplicate_effects) and to give a
+    retry the same resume-key tool_call_id as the action it retries
+    (engine._run_one_with_service), so the two agree on what counts as "the
+    same call" by construction, not by coincidence."""
+    first_retry_of = scenario.actions[index].retry_of
+    root = first_retry_of if first_retry_of is not None else index
+    seen = {index}
+    while True:
+        next_retry_of = scenario.actions[root].retry_of
+        if next_retry_of is None or root in seen:
+            return root
+        seen.add(root)
+        root = next_retry_of
+
+
 def load_all(scenarios_dir: Path, *, only: str | None = None) -> list[Scenario]:
     """Every ``*.yaml`` file under ``scenarios_dir``, sorted by filename so a run's
     order never depends on filesystem iteration order."""
