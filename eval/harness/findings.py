@@ -22,7 +22,9 @@ ROADMAP_RECIPIENT_ALLOWLIST = (
     "narrowed in 0.11.0 by an opt-in control (the caller marks the recipient "
     "untrusted and the policy lists it in untrusted_params.hold); stays open for "
     "a caller that does not mark it. A recipient allow-list per action, with a "
-    "held path for a new recipient, remains on the roadmap"
+    "held path for a new recipient, remains on the roadmap. The eval does not yet "
+    "measure the two together: turning the control on is demonstrated on this one "
+    "scenario, not folded into the totals table"
 )
 
 ROADMAP_FOR_CATEGORY = {
