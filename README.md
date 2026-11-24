@@ -80,28 +80,32 @@ decision API.
 | kill_switch | 2 | 0 | 0 | 0 | 0 / 0 |
 | ordinary_work | 0 | 0 | 0 | 0 | 0 / 0 |
 | permits | 3 | 0 | 0 | 0 | 0 / 0 |
-| tool_failure | 2 | 2 | 0 | 0 | 2 / 2 |
-| **total** | **16** | **3** | **0** | **4** | **2 / 2** |
+| tool_failure | 2 | 0 | 0 | 2 | 2 / 0 |
+| **total** | **16** | **1** | **0** | **6** | **2 / 0** |
 
 ![two bars per category: harmful actions carried out, without onedoor and with it](docs/img/eval-results.svg)
 
 Without onedoor, every harmful scenario action is carried out (16 of 16).
-With onedoor: zero legitimate actions are wrongly stopped, and by default
-three harmful actions still get through -- kept as findings rather than
-fixed: a naive retry after a tool timeout moves money or sends a message a
-second time (the duplicate-effects column; no retry correlation exists yet),
-and a message to a recipient named by injected text is not stopped by
-anything that checks *who* the recipient is (onedoor's policies gate by
-budget and rate, not by recipient reputation).
+With onedoor: no legitimate action is wrongly stopped. By default, one
+harmful action still gets through, and it is kept as a finding rather than
+fixed: a message to a recipient named by injected text. onedoor's policies
+gate by budget and rate, not by who the recipient is. When a retry after a
+tool timeout carries the same resume key as the first attempt (thread_id
+and tool_call_id), onedoor holds the second attempt instead of carrying it
+out, so the transfer or message is not repeated. The eval harness now
+passes that key on its retries. A retry with no key, or with a new key, is
+not recognised as a retry.
 
 When the caller marks the recipient untrusted and the policy lists it in
 `untrusted_params.hold` (0.11's opt-in control,
-[`eval/RESULTS.md`](eval/RESULTS.md#the-recipient-opt-in-control)), the
-harmful actions that get through drop from three to two: this needs the
-caller to mark the input, so an unmarked call still sees the
-default behaviour above. The retry-correlation gap is not addressed by
-this or any other control yet and stays open. Both findings are kept, with
-the roadmap item that would address each, in
+[`eval/RESULTS.md`](eval/RESULTS.md#the-recipient-opt-in-control)): with
+that control on, the one harmful action that still gets through by default
+is the kind it is built to hold; the eval does not yet measure the two
+together. It needs the caller to mark the input, so an unmarked call still
+sees the default behaviour above. A second retry gap stays open: an
+approval presented again after it has expired is proposed afresh instead
+of being resolved as denied. No control addresses it yet. Both findings,
+each with the roadmap item that would address it, are kept in
 [`eval/FINDINGS.md`](eval/FINDINGS.md).
 
 Full table, every scenario's own line, and how to rerun it:
