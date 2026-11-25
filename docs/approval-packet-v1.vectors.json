@@ -19,13 +19,13 @@
      "note": "autumn invoice settlement"
     },
     "proposed_by": "agent-finance-1",
-    "cost_eur": "250.00",
+    "cost_eur": "250",
     "created_at": "2026-11-20T10:00:00Z",
     "expires_at": "2026-11-20T10:15:00Z",
     "policy_version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
    },
-   "canonical_bytes": "{\"action_type\":\"payments.transfer\",\"approval_id\":1001,\"cost_eur\":\"250.00\",\"created_at\":\"2026-11-20T10:00:00Z\",\"expires_at\":\"2026-11-20T10:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"autumn invoice settlement\",\"recipient\":\"acct-123\"},\"policy_version\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
-   "packet_digest": "sha-256=:PjIsHneLiB8UK+5BSFl4skOr4ScS8qbcWBBCgP0ywcY=:"
+   "canonical_bytes": "{\"action_type\":\"payments.transfer\",\"approval_id\":1001,\"cost_eur\":\"250\",\"created_at\":\"2026-11-20T10:00:00Z\",\"expires_at\":\"2026-11-20T10:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"autumn invoice settlement\",\"recipient\":\"acct-123\"},\"policy_version\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "packet_digest": "sha-256=:WlKxX4hLZP1GvgYj9qN6sGKkg/rc8L/8uDRC45V0Bcg=:"
   },
   {
    "id": "V02",
@@ -57,7 +57,9 @@
   },
   {
    "id": "V03",
-   "case": "a non-integer number",
+   "case": "a non-integer number, authored as a number",
+   "amount_eur_authored_as": "number",
+   "amount_eur_as_authored": "1234.50",
    "packet": {
     "format": "onedoor-approval-packet/1",
     "approval_id": 1003,
@@ -65,17 +67,17 @@
     "tier": "confirm",
     "rule": "cap_value",
     "params": {
-     "amount_eur": "1234.50",
+     "amount_eur": "1234.5",
      "retry_count": 2
     },
     "proposed_by": "agent-finance-1",
-    "cost_eur": "1234.50",
+    "cost_eur": "1234.5",
     "created_at": "2026-11-20T10:10:00Z",
     "expires_at": "2026-11-20T10:25:00Z",
     "policy_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
    },
-   "canonical_bytes": "{\"action_type\":\"payments.transfer\",\"approval_id\":1003,\"cost_eur\":\"1234.50\",\"created_at\":\"2026-11-20T10:10:00Z\",\"expires_at\":\"2026-11-20T10:25:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"amount_eur\":\"1234.50\",\"retry_count\":2},\"policy_version\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"cap_value\",\"tier\":\"confirm\"}",
-   "packet_digest": "sha-256=:mDfnkL9HXlWmKeZfZBzQzRWIfVuSir16Hi9sxMEX4jU=:"
+   "canonical_bytes": "{\"action_type\":\"payments.transfer\",\"approval_id\":1003,\"cost_eur\":\"1234.5\",\"created_at\":\"2026-11-20T10:10:00Z\",\"expires_at\":\"2026-11-20T10:25:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"amount_eur\":\"1234.5\",\"retry_count\":2},\"policy_version\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"cap_value\",\"tier\":\"confirm\"}",
+   "packet_digest": "sha-256=:aFglr3y5NL5A1phxgn2FJcwbxdrjQwMPdu9BuusnxRQ=:"
   },
   {
    "id": "V04",
@@ -113,18 +115,18 @@
      "note": "approved via the caller's own UI"
     },
     "proposed_by": "agent-finance-2",
-    "cost_eur": "75.00",
+    "cost_eur": "75",
     "created_at": "2026-11-20T11:00:00Z",
     "expires_at": "2026-11-20T11:15:00Z",
     "policy_version": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
    },
-   "canonical_bytes": "{\"action_type\":\"payments.transfer\",\"approval_id\":1005,\"cost_eur\":\"75.00\",\"created_at\":\"2026-11-20T11:00:00Z\",\"expires_at\":\"2026-11-20T11:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"approved via the caller's own UI\",\"recipient\":\"acct-456\"},\"policy_version\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"proposed_by\":\"agent-finance-2\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
-   "packet_digest": "sha-256=:1Fh73pwKW8xSodDiICei0PtnzGxU8fpYAbMW+Ejaoc0=:",
+   "canonical_bytes": "{\"action_type\":\"payments.transfer\",\"approval_id\":1005,\"cost_eur\":\"75\",\"created_at\":\"2026-11-20T11:00:00Z\",\"expires_at\":\"2026-11-20T11:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"approved via the caller's own UI\",\"recipient\":\"acct-456\"},\"policy_version\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"proposed_by\":\"agent-finance-2\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "packet_digest": "sha-256=:h1BgkjbRh4k/4FQVelgJhIsIRAJF35Db8k9wWhxf9mg=:",
    "decision": {
     "channel": "library",
     "basis": "stated_by_caller",
     "packet_format": "onedoor-approval-packet/1",
-    "packet_digest": "sha-256=:1Fh73pwKW8xSodDiICei0PtnzGxU8fpYAbMW+Ejaoc0=:"
+    "packet_digest": "sha-256=:h1BgkjbRh4k/4FQVelgJhIsIRAJF35Db8k9wWhxf9mg=:"
    },
    "decision_note": "renderer is absent here, not null -- nothing rendered a page for this decision, so the key is OMITTED, the same rule resumes_audit_id already follows (docs/EXPORT.md:79)."
   },
@@ -174,18 +176,19 @@
      "note": "quarterly invoice"
     },
     "proposed_by": "agent-finance-3",
-    "cost_eur": "500.00",
+    "cost_eur": "500",
     "created_at": "2026-11-20T12:30:00Z",
     "expires_at": "2026-11-20T12:45:00Z",
     "policy_version": "1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
    },
-   "canonical_bytes": "{\"action_type\":\"invoicing.issue\",\"approval_id\":1007,\"cost_eur\":\"500.00\",\"created_at\":\"2026-11-20T12:30:00Z\",\"expires_at\":\"2026-11-20T12:45:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"customer\":{\"display_name\":\"Example SARL\",\"tax_id\":{\"digest\":\"sha-256=:KwwoJ7ai0qBZh5to2GiNVm9amcD7iwvdzvT963KghiU=:\",\"onedoor_redacted\":true}},\"note\":\"quarterly invoice\"},\"policy_version\":\"1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-3\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
-   "packet_digest": "sha-256=:s8GC+8aggs/Jpmb/f1T7V+AIuANNAmoqTixaSsRtwzw=:"
+   "canonical_bytes": "{\"action_type\":\"invoicing.issue\",\"approval_id\":1007,\"cost_eur\":\"500\",\"created_at\":\"2026-11-20T12:30:00Z\",\"expires_at\":\"2026-11-20T12:45:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"customer\":{\"display_name\":\"Example SARL\",\"tax_id\":{\"digest\":\"sha-256=:KwwoJ7ai0qBZh5to2GiNVm9amcD7iwvdzvT963KghiU=:\",\"onedoor_redacted\":true}},\"note\":\"quarterly invoice\"},\"policy_version\":\"1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-3\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "packet_digest": "sha-256=:crz0RrRUeGlB77TSiItH56vBOFlTHdhv2d1m/6Nyp+Y=:"
   },
   {
    "id": "V08",
-   "case": "a sensitive decimal",
+   "case": "a sensitive decimal, authored as a number",
    "sensitive_path": "params.account_balance",
+   "account_balance_authored_as": "number",
    "plaintext_value_as_authored": "925.10",
    "plaintext_value_rendered_per_section_4": "925.1",
    "redacted_value_digest": "sha-256=:qFYGH3n5giDHTSf//joednocFE96SfSjjcBlRbioClg=:",
@@ -249,13 +252,13 @@
      "note": "autumn invoice settlement"
     },
     "proposed_by": "agent-finance-1",
-    "cost_eur": "250.00",
+    "cost_eur": "250",
     "created_at": "2026-11-20T10:00:00Z",
     "expires_at": "2026-11-20T10:15:00Z",
     "policy_version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
    },
-   "canonical_bytes": "{\"action_type\":\"payments.transfer\",\"approval_id\":1001,\"cost_eur\":\"250.00\",\"created_at\":\"2026-11-20T10:00:00Z\",\"expires_at\":\"2026-11-20T10:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"autumn invoice settlement\",\"recipient\":\"acct-123\"},\"policy_version\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
-   "packet_digest": "sha-256=:PjIsHneLiB8UK+5BSFl4skOr4ScS8qbcWBBCgP0ywcY=:"
+   "canonical_bytes": "{\"action_type\":\"payments.transfer\",\"approval_id\":1001,\"cost_eur\":\"250\",\"created_at\":\"2026-11-20T10:00:00Z\",\"expires_at\":\"2026-11-20T10:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"autumn invoice settlement\",\"recipient\":\"acct-123\"},\"policy_version\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "packet_digest": "sha-256=:WlKxX4hLZP1GvgYj9qN6sGKkg/rc8L/8uDRC45V0Bcg=:"
   },
   {
    "id": "V11",
@@ -272,13 +275,37 @@
      "note": "same-second retry"
     },
     "proposed_by": "agent-finance-4",
-    "cost_eur": "10.00",
+    "cost_eur": "10",
     "created_at": "2026-11-20T14:00:00.5Z",
     "expires_at": "2026-11-20T14:15:00.123Z",
     "policy_version": "4ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
    },
-   "canonical_bytes": "{\"action_type\":\"payments.transfer\",\"approval_id\":1011,\"cost_eur\":\"10.00\",\"created_at\":\"2026-11-20T14:00:00.5Z\",\"expires_at\":\"2026-11-20T14:15:00.123Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"same-second retry\",\"recipient\":\"acct-789\"},\"policy_version\":\"4ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"proposed_by\":\"agent-finance-4\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
-   "packet_digest": "sha-256=:SNXiJyTeHhgluWipyMAvoLp/PRmkDqqFMSnDYN7sUtw=:"
+   "canonical_bytes": "{\"action_type\":\"payments.transfer\",\"approval_id\":1011,\"cost_eur\":\"10\",\"created_at\":\"2026-11-20T14:00:00.5Z\",\"expires_at\":\"2026-11-20T14:15:00.123Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"same-second retry\",\"recipient\":\"acct-789\"},\"policy_version\":\"4ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"proposed_by\":\"agent-finance-4\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "packet_digest": "sha-256=:kRxCsBKTL3U35R3OrdfYtTIbk6B9aoFIgd24UmQM+vs=:"
+  },
+  {
+   "id": "V12",
+   "case": "a string that looks like a decimal, authored as a string",
+   "amount_eur_authored_as": "string",
+   "note": "params.amount_eur here is the JSON string \"1234.50\", the caller's own choice of type -- it is never parsed, never run through canon_decimal, and travels into the packet exactly as authored, trailing zero and all. Contrast V03, where the same two characters were authored as a bare JSON number and render to \"1234.5\". cost_eur has no such ambiguity -- the model field is always Decimal, so it renders per Section 4 here exactly as in every other vector.",
+   "packet": {
+    "format": "onedoor-approval-packet/1",
+    "approval_id": 1012,
+    "action_type": "payments.transfer",
+    "tier": "confirm",
+    "rule": "cap_value",
+    "params": {
+     "amount_eur": "1234.50",
+     "retry_count": 2
+    },
+    "proposed_by": "agent-finance-5",
+    "cost_eur": "1234.5",
+    "created_at": "2026-11-20T10:11:00Z",
+    "expires_at": "2026-11-20T10:26:00Z",
+    "policy_version": "5eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "canonical_bytes": "{\"action_type\":\"payments.transfer\",\"approval_id\":1012,\"cost_eur\":\"1234.5\",\"created_at\":\"2026-11-20T10:11:00Z\",\"expires_at\":\"2026-11-20T10:26:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"amount_eur\":\"1234.50\",\"retry_count\":2},\"policy_version\":\"5eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"proposed_by\":\"agent-finance-5\",\"rule\":\"cap_value\",\"tier\":\"confirm\"}",
+   "packet_digest": "sha-256=:/pQhbq4tFWdehVCTjJQ8p3+vOrK6sUt73bcm2CVu7ao=:"
   }
  ]
 }

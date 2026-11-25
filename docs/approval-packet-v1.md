@@ -91,12 +91,37 @@ permit's action object, consistent with 0.13's `parse_float=Decimal`
 integer; every non-integer quantity — anything that was ever a `Decimal` —
 is a JSON string holding its exact decimal text**, rendered by
 `onedoor._vendor.canonical.canon_decimal()` (`_vendor/canonical.py:40-58`,
-e.g. `Decimal("1234.50")` → `"1234.50"`). Reusing `canon_decimal` here is
+e.g. `Decimal("1234.50")` → `"1234.5"`). Reusing `canon_decimal` here is
 reusing a value-rendering helper, not the ACJ v2 canonicalization or digest
 scheme it lives beside — the packet's own digest (§6) never calls
 `_vendor.canonical.digest_obj`. A float never reaches this format at all:
 every ingress path that could produce one already converts it to `Decimal`
 before `ActionRequest` accepts it (`models.py:586-588`).
+
+`canon_decimal` exists precisely to erase authored-scale differences
+(`_vendor/canonical.py:43-46`): two decimal texts of the same magnitude but
+different scale — `Decimal("250.00")` and `Decimal("250")` alike — render to
+the identical string `"250"` and so digest identically, **by design**. The
+packet's bytes depend only on a quantity's magnitude, never on how many
+trailing zeros the caller happened to type.
+
+**Within `params`, this rule only ever touches a value that was ingested as
+a number.** 0.13's `parse_float=Decimal` hook applies to the whole incoming
+request body, so a bare JSON number anywhere in `params` is already a
+`Decimal` by the time `ActionRequest` holds it, and is rendered per this
+rule like every other quantity in the packet. A JSON **string** in `params`
+is not a quantity at all from this format's point of view, whatever text it
+holds: it is never parsed, never run through `canon_decimal`, and travels
+into the packet exactly as authored. The same two characters, `"1234.50"`,
+are two different format inputs depending on which the caller sent: a bare
+number renders to `"1234.5"`; a quoted string stays `"1234.50"`. The packet
+carries no marker of which happened — a reader who needs to know must
+already know the action's own parameter schema, same as for any other
+`params` entry. `cost_eur` has no such ambiguity: the model field is always
+`Decimal` (`models.py:614`), never a free-form caller-chosen JSON type, so
+it is unconditionally rendered per this rule in every packet, including a
+whole-number cost — `cost_eur: Decimal("250.00")` renders `"250"`, never
+`"250.00"`.
 
 **Integer range.** `permit/jcs.py` places no bound on an integer at all: its
 `int` branch (`jcs.py:66-67`) is a bare `return value`, and `json.dumps`
@@ -208,12 +233,18 @@ frozen contents. `/2` is for the eleven members themselves, or the bytes
 ## 10. Golden vectors
 
 [`approval-packet-v1.vectors.json`](approval-packet-v1.vectors.json) carries
-eleven packets — plain (V01); a sensitive param (V02); a non-integer number
-(V03); non-ASCII text (V04); a `stated_by_caller` decision (V05); an integer
-outside ±(2^53-1) (V06); a nested sensitive path (V07); a sensitive decimal
-(V08); `proposed_by` null (V09); a sensitive path that doesn't resolve (V10);
-a timestamp with fractional seconds (V11) — each with its exact canonical
-JSON bytes (`JCS(packet)`, §6) and its `packet_digest`, computed by running
-this checkout's own `onedoor.permit.jcs.canonical_bytes` and
-`hashlib.sha256`, not by hand. `onetrace-verify` tests against these same
+twelve packets — plain (V01); a sensitive param (V02); a non-integer number
+authored as a number (V03); non-ASCII text (V04); a `stated_by_caller`
+decision (V05); an integer outside ±(2^53-1) (V06); a nested sensitive path
+(V07); a sensitive decimal authored as a number (V08); `proposed_by` null
+(V09); a sensitive path that doesn't resolve (V10); a timestamp with
+fractional seconds (V11); the same decimal text as V03's, `"1234.50"`,
+authored as a string instead and left untouched (V12) — each with its exact
+canonical JSON bytes (`JCS(packet)`, §6) and its `packet_digest`, every
+quantity in it (`cost_eur` always; a `params` number wherever one appears)
+produced from an authored `Decimal` or JSON string through the real
+`onedoor.permit.jcs.canonical_bytes`, `onedoor._vendor.canonical.canon_decimal`
+and `hashlib.sha256`, never typed in by hand. Each vector with a `params`
+decimal (V03, V08, V12) states beside the packet whether it was authored as
+a JSON number or a JSON string. `onetrace-verify` tests against these same
 files.
