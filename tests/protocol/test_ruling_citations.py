@@ -1,7 +1,7 @@
 """A cited response number must never be reused for two different rulings, and
 must name the memo it actually claims to.
 
-**Learned the expensive way.** Core's F-B and Appendix B rulings arrived as *unnumbered
+**Learned the expensive way.** The F-B and Appendix B rulings arrived as *unnumbered
 acknowledgments*. Delivery numbered them sequentially by assumption; the real `R055`
 (`ND-055`) and `R056` (the seal ruling) then arrived and took those numbers. Two response
 numbers each meant two different things — in the register whose whole value is that a
