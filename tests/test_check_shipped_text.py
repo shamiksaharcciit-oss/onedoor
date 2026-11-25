@@ -109,6 +109,23 @@ def test_the_role_noun_standing_alone_is_caught(path: str) -> None:
     assert "role_noun" in _categories(path, f"escalated to {CORE_ALONE} for review")
 
 
+@pytest.mark.parametrize(
+    "possessive",
+    [
+        CORE_ALONE.capitalize() + "'s",
+        CORE_ALONE.upper() + "'s",
+        CORE_ALONE.capitalize() + "’s",
+    ],
+    ids=["capitalized", "all-caps", "capitalized-curly-apostrophe"],
+)
+def test_the_role_nouns_possessive_is_caught_regardless_of_case(possessive: str) -> None:
+    """The possessive pattern used to match only the all-lowercase spelling,
+    so this word's possessive form, sentence-initial or in capitals, passed
+    this detector while the project's own case-insensitive range scan still
+    caught it -- the same citation regardless of how it is cased."""
+    assert "role_noun" in _categories(SHIPPED_PATH, f"{possessive} own ruling applies here")
+
+
 def test_the_role_noun_standing_alone_does_not_fire_on_ordinary_compounds() -> None:
     """The standalone-role-noun pattern's own named allowance (built into
     the pattern, not a separate allowance function): a compound technical

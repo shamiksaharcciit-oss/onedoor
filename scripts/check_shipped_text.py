@@ -148,7 +148,7 @@ number). Every one of these is a pointer to something a reader of this
 repository cannot open, standing in for an explanation that belongs in
 the comment or docstring itself -- all reported under the one
 category, since it is the same kind of pointer either way."""
-_ROLE_WORD_1_POSSESSIVE_RE = re.compile(rf"\b{_ROLE_WORD_1}['’]s\b")
+_ROLE_WORD_1_POSSESSIVE_RE = re.compile(rf"\b{_ROLE_WORD_1}['’]s\b", re.IGNORECASE)
 _ROLE_WORD_1_ALONE_RE = re.compile(
     rf"(?<![-\w./\\]){_ROLE_WORD_1}(?!['’]s)(?![-\w])(?![./\\]\w)", re.IGNORECASE
 )
