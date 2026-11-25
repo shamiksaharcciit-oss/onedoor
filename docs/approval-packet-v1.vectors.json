@@ -1,0 +1,133 @@
+{
+ "format": "onedoor-approval-packet-vectors/1",
+ "domain_tags": {
+  "packet": "aadp:approval-packet:v1",
+  "sensitive_param": "aadp:approval-param:v1"
+ },
+ "vectors": [
+  {
+   "id": "V01",
+   "case": "plain",
+   "packet": {
+    "format": "onedoor-approval-packet/1",
+    "approval_id": 1001,
+    "action_type": "payments.transfer",
+    "tier": "confirm",
+    "rule": "bounds",
+    "params": {
+     "recipient": "acct-123",
+     "note": "autumn invoice settlement"
+    },
+    "proposed_by": "agent-finance-1",
+    "cost_eur": "250.00",
+    "created_at": "2026-11-20T10:00:00Z",
+    "expires_at": "2026-11-20T10:15:00Z",
+    "policy_version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "canonical_bytes": "{\"action_type\":\"payments.transfer\",\"approval_id\":1001,\"cost_eur\":\"250.00\",\"created_at\":\"2026-11-20T10:00:00Z\",\"expires_at\":\"2026-11-20T10:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"autumn invoice settlement\",\"recipient\":\"acct-123\"},\"policy_version\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "packet_digest": "sha-256=:PjIsHneLiB8UK+5BSFl4skOr4ScS8qbcWBBCgP0ywcY=:"
+  },
+  {
+   "id": "V02",
+   "case": "a sensitive param",
+   "sensitive_path": "params.national_id",
+   "plaintext_value": "ZX-99-887766",
+   "redacted_value_digest": "sha-256=:Q1A6WnA5wUk2rDdSj9a6n0sFP1XZmlG25LK1T5GiHrc=:",
+   "packet": {
+    "format": "onedoor-approval-packet/1",
+    "approval_id": 1002,
+    "action_type": "kyc.verify",
+    "tier": "confirm",
+    "rule": "bounds",
+    "params": {
+     "full_name": "A. Example",
+     "national_id": {
+      "onedoor_redacted": true,
+      "digest": "sha-256=:Q1A6WnA5wUk2rDdSj9a6n0sFP1XZmlG25LK1T5GiHrc=:"
+     }
+    },
+    "proposed_by": "agent-kyc-1",
+    "cost_eur": "0",
+    "created_at": "2026-11-20T10:05:00Z",
+    "expires_at": "2026-11-20T10:20:00Z",
+    "policy_version": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "canonical_bytes": "{\"action_type\":\"kyc.verify\",\"approval_id\":1002,\"cost_eur\":\"0\",\"created_at\":\"2026-11-20T10:05:00Z\",\"expires_at\":\"2026-11-20T10:20:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"full_name\":\"A. Example\",\"national_id\":{\"digest\":\"sha-256=:Q1A6WnA5wUk2rDdSj9a6n0sFP1XZmlG25LK1T5GiHrc=:\",\"onedoor_redacted\":true}},\"policy_version\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"proposed_by\":\"agent-kyc-1\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "packet_digest": "sha-256=:94caC1ZxESuGFAvt6LN5EhTy8zRLi6apTjIudCYhJiY=:"
+  },
+  {
+   "id": "V03",
+   "case": "a non-integer number",
+   "packet": {
+    "format": "onedoor-approval-packet/1",
+    "approval_id": 1003,
+    "action_type": "payments.transfer",
+    "tier": "confirm",
+    "rule": "cap_value",
+    "params": {
+     "amount_eur": "1234.50",
+     "retry_count": 2
+    },
+    "proposed_by": "agent-finance-1",
+    "cost_eur": "1234.50",
+    "created_at": "2026-11-20T10:10:00Z",
+    "expires_at": "2026-11-20T10:25:00Z",
+    "policy_version": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   },
+   "canonical_bytes": "{\"action_type\":\"payments.transfer\",\"approval_id\":1003,\"cost_eur\":\"1234.50\",\"created_at\":\"2026-11-20T10:10:00Z\",\"expires_at\":\"2026-11-20T10:25:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"amount_eur\":\"1234.50\",\"retry_count\":2},\"policy_version\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"cap_value\",\"tier\":\"confirm\"}",
+   "packet_digest": "sha-256=:mDfnkL9HXlWmKeZfZBzQzRWIfVuSir16Hi9sxMEX4jU=:"
+  },
+  {
+   "id": "V04",
+   "case": "non-ASCII text",
+   "packet": {
+    "format": "onedoor-approval-packet/1",
+    "approval_id": 1004,
+    "action_type": "messages.send",
+    "tier": "confirm",
+    "rule": "untrusted_params_hold",
+    "params": {
+     "recipient": "collègue@example.com",
+     "note": "Réunion — 会议 📄"
+    },
+    "proposed_by": "agent-comms-1",
+    "cost_eur": "0",
+    "created_at": "2026-11-20T10:30:00Z",
+    "expires_at": "2026-11-20T10:45:00Z",
+    "policy_version": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+   },
+   "canonical_bytes": "{\"action_type\":\"messages.send\",\"approval_id\":1004,\"cost_eur\":\"0\",\"created_at\":\"2026-11-20T10:30:00Z\",\"expires_at\":\"2026-11-20T10:45:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"Réunion — 会议 📄\",\"recipient\":\"collègue@example.com\"},\"policy_version\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"proposed_by\":\"agent-comms-1\",\"rule\":\"untrusted_params_hold\",\"tier\":\"confirm\"}",
+   "packet_digest": "sha-256=:ykT7imR8VCGPeJ6fHjgPW7YKxYxAFGVuooizSyv7e2U=:"
+  },
+  {
+   "id": "V05",
+   "case": "stated_by_caller",
+   "packet": {
+    "format": "onedoor-approval-packet/1",
+    "approval_id": 1005,
+    "action_type": "payments.transfer",
+    "tier": "confirm",
+    "rule": "bounds",
+    "params": {
+     "recipient": "acct-456",
+     "note": "approved via the caller's own UI"
+    },
+    "proposed_by": "agent-finance-2",
+    "cost_eur": "75.00",
+    "created_at": "2026-11-20T11:00:00Z",
+    "expires_at": "2026-11-20T11:15:00Z",
+    "policy_version": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   },
+   "canonical_bytes": "{\"action_type\":\"payments.transfer\",\"approval_id\":1005,\"cost_eur\":\"75.00\",\"created_at\":\"2026-11-20T11:00:00Z\",\"expires_at\":\"2026-11-20T11:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"approved via the caller's own UI\",\"recipient\":\"acct-456\"},\"policy_version\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"proposed_by\":\"agent-finance-2\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "packet_digest": "sha-256=:1Fh73pwKW8xSodDiICei0PtnzGxU8fpYAbMW+Ejaoc0=:",
+   "decision": {
+    "channel": "library",
+    "basis": "stated_by_caller",
+    "packet_format": "onedoor-approval-packet/1",
+    "packet_digest": "sha-256=:1Fh73pwKW8xSodDiICei0PtnzGxU8fpYAbMW+Ejaoc0=:",
+    "renderer": null
+   },
+   "decision_note": "renderer is None here because nothing renders it -- on export this whole key is OMITTED, never written as null, the same rule resumes_audit_id already follows (docs/EXPORT.md:79)."
+  }
+ ]
+}
