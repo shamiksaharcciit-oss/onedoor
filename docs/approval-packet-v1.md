@@ -12,7 +12,7 @@ frozen target the code is written against.
 
 ## 1. The packet: member table
 
-A packet is a JSON object with exactly these twelve members. "Source"
+A packet is a JSON object with exactly these eleven members. "Source"
 names where today's code already holds the value; `(0.13 schema change)`
 marks a value that needs a new field to exist at all.
 
@@ -73,8 +73,12 @@ with domain tag `aadp:approval-param:v1` (new; parallel to and distinct from
 would otherwise sit at that path, already rendered per §4 if it is a number.
 `JCS` is `onedoor.permit.jcs.canonical_bytes`, unchanged — it accepts any of
 its allowed top-level types, not only an object, so a bare string or integer
-digests directly. A verifier who is independently told the plaintext
-recomputes this digest over that same rendering and compares.
+digests directly. When the sensitive value itself is an object or array, every
+number anywhere inside it — at any depth — is rendered per §4 first, the same
+as everywhere else in the packet; the digest is then taken over that fully
+rendered structure, never over one holding an un-rendered `Decimal` or a float.
+A verifier who is independently told the plaintext recomputes this digest over
+that same rendering and compares.
 
 ## 4. Numbers
 
@@ -93,6 +97,19 @@ scheme it lives beside — the packet's own digest (§6) never calls
 `_vendor.canonical.digest_obj`. A float never reaches this format at all:
 every ingress path that could produce one already converts it to `Decimal`
 before `ActionRequest` accepts it (`models.py:586-588`).
+
+**Integer range.** `permit/jcs.py` places no bound on an integer at all: its
+`int` branch (`jcs.py:66-67`) is a bare `return value`, and `json.dumps`
+then renders whatever Python `int` it is given as that int's exact decimal
+digits — arbitrary precision, no range check, no error — for any integer
+member (`approval_id`, or an integer-valued `params` entry) of any magnitude,
+including one outside ±(2^53-1) (the largest integer an IEEE-754 double, and
+so a JSON number parsed by `JSON.parse` in JavaScript, still represents
+exactly). The spec follows the code: this format places no range limit on an
+integer member either. A verifier built on a JSON-number-as-double parser
+cannot represent such a value exactly even though the canonical bytes
+themselves are well-formed; onedoor's own producer and verifier, both
+Python, are unaffected since Python's `int` is itself arbitrary precision.
 
 ## 5. Times
 
@@ -115,7 +132,7 @@ domain_tag    = b"aadp:approval-packet:v1"
 JCS           = onedoor.permit.jcs.canonical_bytes
 ```
 
-Over the twelve-member object of §1 as a whole, values already rendered per
+Over the eleven-member object of §1 as a whole, values already rendered per
 §§2-5. The same structural recipe as `action_digest`
 (`permit/action.py:12-25`), a new, separate domain tag so the two can never
 collide on a similar-shaped object — never `_vendor.canonical.digest_obj`
@@ -185,14 +202,18 @@ changed shape, never a mutated meaning under the old one.
 Adding a new value *beside* the digest (§7) — a new `renderer`, a new
 `channel`/`basis` pair — is not itself a reason for `/2`: those travel next
 to the digest precisely so they can move independently of the packet's own
-frozen contents. `/2` is for the twelve members themselves, or the bytes
+frozen contents. `/2` is for the eleven members themselves, or the bytes
 `packet_digest` is taken over.
 
 ## 10. Golden vectors
 
 [`approval-packet-v1.vectors.json`](approval-packet-v1.vectors.json) carries
-five packets — plain; a sensitive param; a non-integer number; non-ASCII
-text; a `stated_by_caller` decision — each with its exact canonical JSON
-bytes (`JCS(packet)`, §6) and its `packet_digest`, computed by running this
-checkout's own `onedoor.permit.jcs.canonical_bytes` and `hashlib.sha256`,
-not by hand. `onetrace-verify` tests against these same files.
+eleven packets — plain (V01); a sensitive param (V02); a non-integer number
+(V03); non-ASCII text (V04); a `stated_by_caller` decision (V05); an integer
+outside ±(2^53-1) (V06); a nested sensitive path (V07); a sensitive decimal
+(V08); `proposed_by` null (V09); a sensitive path that doesn't resolve (V10);
+a timestamp with fractional seconds (V11) — each with its exact canonical
+JSON bytes (`JCS(packet)`, §6) and its `packet_digest`, computed by running
+this checkout's own `onedoor.permit.jcs.canonical_bytes` and
+`hashlib.sha256`, not by hand. `onetrace-verify` tests against these same
+files.

@@ -124,10 +124,161 @@
     "channel": "library",
     "basis": "stated_by_caller",
     "packet_format": "onedoor-approval-packet/1",
-    "packet_digest": "sha-256=:1Fh73pwKW8xSodDiICei0PtnzGxU8fpYAbMW+Ejaoc0=:",
-    "renderer": null
+    "packet_digest": "sha-256=:1Fh73pwKW8xSodDiICei0PtnzGxU8fpYAbMW+Ejaoc0=:"
    },
-   "decision_note": "renderer is None here because nothing renders it -- on export this whole key is OMITTED, never written as null, the same rule resumes_audit_id already follows (docs/EXPORT.md:79)."
+   "decision_note": "renderer is absent here, not null -- nothing rendered a page for this decision, so the key is OMITTED, the same rule resumes_audit_id already follows (docs/EXPORT.md:79)."
+  },
+  {
+   "id": "V06",
+   "case": "an integer outside +/-(2**53 - 1)",
+   "note": "permit/jcs.py places no bound on an integer's magnitude: this value (2**53 + 1) is rendered as its exact decimal digits, the same as any other int, with no range check and no error. A verifier that parses the canonical bytes into an IEEE-754 double (as a JS JSON.parse does) cannot represent this value exactly; onedoor's own producer and verifier both use Python's arbitrary-precision int and are unaffected.",
+   "packet": {
+    "format": "onedoor-approval-packet/1",
+    "approval_id": 1006,
+    "action_type": "ledger.reconcile",
+    "tier": "confirm",
+    "rule": "bounds",
+    "params": {
+     "ledger_balance_minor_units": 9007199254740993,
+     "retry_count": 1
+    },
+    "proposed_by": "agent-ledger-1",
+    "cost_eur": "0",
+    "created_at": "2026-11-20T12:00:00Z",
+    "expires_at": "2026-11-20T12:15:00Z",
+    "policy_version": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+   },
+   "canonical_bytes": "{\"action_type\":\"ledger.reconcile\",\"approval_id\":1006,\"cost_eur\":\"0\",\"created_at\":\"2026-11-20T12:00:00Z\",\"expires_at\":\"2026-11-20T12:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"ledger_balance_minor_units\":9007199254740993,\"retry_count\":1},\"policy_version\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"proposed_by\":\"agent-ledger-1\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "packet_digest": "sha-256=:F3WYutHR8RyC/5rukLIy6XLoeebTHP/TFA/34EaSTEo=:"
+  },
+  {
+   "id": "V07",
+   "case": "a nested sensitive path (a.b)",
+   "sensitive_path": "params.customer.tax_id",
+   "plaintext_value": "FR-TAX-00219988",
+   "redacted_value_digest": "sha-256=:KwwoJ7ai0qBZh5to2GiNVm9amcD7iwvdzvT963KghiU=:",
+   "packet": {
+    "format": "onedoor-approval-packet/1",
+    "approval_id": 1007,
+    "action_type": "invoicing.issue",
+    "tier": "confirm",
+    "rule": "bounds",
+    "params": {
+     "customer": {
+      "display_name": "Example SARL",
+      "tax_id": {
+       "onedoor_redacted": true,
+       "digest": "sha-256=:KwwoJ7ai0qBZh5to2GiNVm9amcD7iwvdzvT963KghiU=:"
+      }
+     },
+     "note": "quarterly invoice"
+    },
+    "proposed_by": "agent-finance-3",
+    "cost_eur": "500.00",
+    "created_at": "2026-11-20T12:30:00Z",
+    "expires_at": "2026-11-20T12:45:00Z",
+    "policy_version": "1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "canonical_bytes": "{\"action_type\":\"invoicing.issue\",\"approval_id\":1007,\"cost_eur\":\"500.00\",\"created_at\":\"2026-11-20T12:30:00Z\",\"expires_at\":\"2026-11-20T12:45:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"customer\":{\"display_name\":\"Example SARL\",\"tax_id\":{\"digest\":\"sha-256=:KwwoJ7ai0qBZh5to2GiNVm9amcD7iwvdzvT963KghiU=:\",\"onedoor_redacted\":true}},\"note\":\"quarterly invoice\"},\"policy_version\":\"1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-3\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "packet_digest": "sha-256=:s8GC+8aggs/Jpmb/f1T7V+AIuANNAmoqTixaSsRtwzw=:"
+  },
+  {
+   "id": "V08",
+   "case": "a sensitive decimal",
+   "sensitive_path": "params.account_balance",
+   "plaintext_value_as_authored": "925.10",
+   "plaintext_value_rendered_per_section_4": "925.1",
+   "redacted_value_digest": "sha-256=:qFYGH3n5giDHTSf//joednocFE96SfSjjcBlRbioClg=:",
+   "note": "the digest is taken over the Section-4 rendering (\"925.1\"), never over the as-authored text (\"925.10\") and never over a Decimal object -- the same rendering step every non-integer quantity in this format goes through, applied here before redaction, not in place of it.",
+   "packet": {
+    "format": "onedoor-approval-packet/1",
+    "approval_id": 1008,
+    "action_type": "kyc.verify",
+    "tier": "confirm",
+    "rule": "bounds",
+    "params": {
+     "full_name": "B. Example",
+     "account_balance": {
+      "onedoor_redacted": true,
+      "digest": "sha-256=:qFYGH3n5giDHTSf//joednocFE96SfSjjcBlRbioClg=:"
+     }
+    },
+    "proposed_by": "agent-kyc-2",
+    "cost_eur": "0",
+    "created_at": "2026-11-20T13:00:00Z",
+    "expires_at": "2026-11-20T13:15:00Z",
+    "policy_version": "2bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "canonical_bytes": "{\"action_type\":\"kyc.verify\",\"approval_id\":1008,\"cost_eur\":\"0\",\"created_at\":\"2026-11-20T13:00:00Z\",\"expires_at\":\"2026-11-20T13:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"account_balance\":{\"digest\":\"sha-256=:qFYGH3n5giDHTSf//joednocFE96SfSjjcBlRbioClg=:\",\"onedoor_redacted\":true},\"full_name\":\"B. Example\"},\"policy_version\":\"2bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"proposed_by\":\"agent-kyc-2\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "packet_digest": "sha-256=:jcM8u4usSn4yJuu0dkazcvwtsm2ts87O5UArXLEux20=:"
+  },
+  {
+   "id": "V09",
+   "case": "proposed_by null",
+   "packet": {
+    "format": "onedoor-approval-packet/1",
+    "approval_id": 1009,
+    "action_type": "system.maintenance",
+    "tier": "confirm",
+    "rule": "bounds",
+    "params": {
+     "job": "nightly-reconciliation"
+    },
+    "proposed_by": null,
+    "cost_eur": "0",
+    "created_at": "2026-11-20T13:30:00Z",
+    "expires_at": "2026-11-20T13:45:00Z",
+    "policy_version": "3ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+   },
+   "canonical_bytes": "{\"action_type\":\"system.maintenance\",\"approval_id\":1009,\"cost_eur\":\"0\",\"created_at\":\"2026-11-20T13:30:00Z\",\"expires_at\":\"2026-11-20T13:45:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"job\":\"nightly-reconciliation\"},\"policy_version\":\"3ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"proposed_by\":null,\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "packet_digest": "sha-256=:R+GlKRMIrcLSpo7ZdMvwaNnZlLRVz/8Yyu9FXryczX4=:"
+  },
+  {
+   "id": "V10",
+   "case": "a sensitive path that doesn't resolve",
+   "sensitive_path": "params.ssn",
+   "note": "policy.sensitive_params names \"params.ssn\" for this action type, but this packet's params has no \"ssn\" key -- the path does not resolve, nothing is replaced, and this packet is byte-identical to V01's: same canonical_bytes, same packet_digest.",
+   "packet": {
+    "format": "onedoor-approval-packet/1",
+    "approval_id": 1001,
+    "action_type": "payments.transfer",
+    "tier": "confirm",
+    "rule": "bounds",
+    "params": {
+     "recipient": "acct-123",
+     "note": "autumn invoice settlement"
+    },
+    "proposed_by": "agent-finance-1",
+    "cost_eur": "250.00",
+    "created_at": "2026-11-20T10:00:00Z",
+    "expires_at": "2026-11-20T10:15:00Z",
+    "policy_version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "canonical_bytes": "{\"action_type\":\"payments.transfer\",\"approval_id\":1001,\"cost_eur\":\"250.00\",\"created_at\":\"2026-11-20T10:00:00Z\",\"expires_at\":\"2026-11-20T10:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"autumn invoice settlement\",\"recipient\":\"acct-123\"},\"policy_version\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "packet_digest": "sha-256=:PjIsHneLiB8UK+5BSFl4skOr4ScS8qbcWBBCgP0ywcY=:"
+  },
+  {
+   "id": "V11",
+   "case": "a timestamp with fractional seconds",
+   "note": "created_at carries .5 (shortest-exact for 500000 microseconds), expires_at carries .123 -- canon_datetime's own shortest-exact rule (_vendor/canonical.py:61-70), distinct from to_iso()'s stored form.",
+   "packet": {
+    "format": "onedoor-approval-packet/1",
+    "approval_id": 1011,
+    "action_type": "payments.transfer",
+    "tier": "confirm",
+    "rule": "bounds",
+    "params": {
+     "recipient": "acct-789",
+     "note": "same-second retry"
+    },
+    "proposed_by": "agent-finance-4",
+    "cost_eur": "10.00",
+    "created_at": "2026-11-20T14:00:00.5Z",
+    "expires_at": "2026-11-20T14:15:00.123Z",
+    "policy_version": "4ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+   },
+   "canonical_bytes": "{\"action_type\":\"payments.transfer\",\"approval_id\":1011,\"cost_eur\":\"10.00\",\"created_at\":\"2026-11-20T14:00:00.5Z\",\"expires_at\":\"2026-11-20T14:15:00.123Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"same-second retry\",\"recipient\":\"acct-789\"},\"policy_version\":\"4ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"proposed_by\":\"agent-finance-4\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "packet_digest": "sha-256=:SNXiJyTeHhgluWipyMAvoLp/PRmkDqqFMSnDYN7sUtw=:"
   }
  ]
 }
