@@ -599,6 +599,9 @@ def create_app(
                     now=now,
                     ttl_seconds=state.config.approval_ttl_seconds,
                     request_digest=approvals.resume_digest(body.action_type, body.params),
+                    action_type=body.action_type,
+                    cost_eur=request.cost_eur,
+                    proposed_by=state.principal(_key),
                     send_email=state.send_email,
                     send_webhook=state.send_webhook,
                 )
