@@ -448,7 +448,9 @@ def _resolution_packet(
     later `PROPOSED` row a resumed propose call under the same
     `approval_id` can add (spec Section 1's own new sentence). `basis` is
     derived from `channel` (Section 7): `"stated_by_caller"` iff
-    `channel == "library"`, else `"presented"`.
+    `channel == "library"`, `"presented"` for `"key"`/`"link"`, and omitted
+    (`None`) when `channel` itself is `None` -- a decision with no recorded
+    channel asserts no basis rather than guessing `"presented"`.
     """
     proposed_id = proposed_audit_id(conn, approval_id)
     if proposed_id is None:
@@ -474,7 +476,12 @@ def _resolution_packet(
         policy_version=proposed_row["policy_version"],
     )
     digest = approval_packet.packet_digest(packet)
-    basis = "stated_by_caller" if channel == "library" else "presented"
+    if channel is None:
+        basis = None
+    elif channel == "library":
+        basis = "stated_by_caller"
+    else:
+        basis = "presented"
     return digest, approval_packet.FORMAT, basis
 
 

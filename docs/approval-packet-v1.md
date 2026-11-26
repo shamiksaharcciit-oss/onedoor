@@ -176,10 +176,12 @@ deny), never as packet members:
   on purpose: a verifier holding only the digest and this value knows which
   schema to check against without first trusting or even having the packet
   bytes.
-- **`basis`** — exactly `"presented"` or `"stated_by_caller"`. Derived from
-  `channel`, never asserted independently: `"stated_by_caller"` wherever
-  `channel == "library"`, `"presented"` for `"key"`/`"link"`
-  (`approvals.py:462-476`; design note §6).
+- **`basis`** — exactly `"presented"` or `"stated_by_caller"`, or omitted
+  entirely. Derived from `channel`, never asserted independently:
+  `"stated_by_caller"` wherever `channel == "library"`, `"presented"` for
+  `"key"`/`"link"`, and omitted when `channel` itself is `None` -- a
+  decision with no recorded channel asserts no basis rather than
+  defaulting to `"presented"` (`approvals.py:462-481`; design note §6).
 - **`renderer`** — string, `"<name>/<version>"` (the same `name/version`
   shape as `format` itself, `SNAPSHOT_SCHEMA`, and `RESUME_DIGEST_KIND`),
   naming whatever actually drew the page the approver saw, e.g.

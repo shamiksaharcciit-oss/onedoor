@@ -163,10 +163,12 @@ def test_a_vote_that_does_not_yet_resolve_the_approval_writes_none_of_the_four(
     }
 
     # The second, resolving vote: now the real packet is built and written.
+    # No channel was passed, so basis is omitted too -- never "presented" by
+    # default (see test_an_omitted_channel_gives_no_basis_at_all below).
     approvals.cas_approve(conn, aid, "sess-2", FROZEN_NOW + timedelta(seconds=1))
     row = _row(conn, aid)
     assert row["packet_digest"] == expected_digest
-    assert row["basis"] == "presented"
+    assert row["basis"] is None
 
 
 def test_deny_builds_and_writes_the_real_packet_unconditionally(
@@ -189,3 +191,17 @@ def test_deny_through_an_admin_key_records_presented(
     approvals.deny(conn, aid, "sess-1", FROZEN_NOW, channel="key")
     row = _row(conn, aid)
     assert row["basis"] == "presented"
+
+
+def test_an_omitted_channel_gives_no_basis_at_all(
+    conn: Connection, registry: ConnectorRegistry, config: EngineConfig
+) -> None:
+    """A decision with no recorded channel asserts no basis -- never a
+    default `"presented"` -- for both `cas_approve` and `deny`."""
+    aid = _propose_single_approver(conn, registry, config)
+    approvals.cas_approve(conn, aid, "sess-1", FROZEN_NOW)
+    assert _row(conn, aid)["basis"] is None
+
+    aid2 = _propose_single_approver(conn, registry, config)
+    approvals.deny(conn, aid2, "sess-1", FROZEN_NOW)
+    assert _row(conn, aid2)["basis"] is None
