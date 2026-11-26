@@ -385,6 +385,21 @@ def _decide_and_reserve(
                 resumed_basis = approval_row["basis"]
                 resumed_renderer = approval_row["renderer"]
 
+        def _audit_append(decision_obj: PolicyDecision, *, kind: str, **kwargs: object) -> int:
+            """The one place every `audit.append` call in this function goes
+            through -- so a resumption's own Section 7 values land on EVERY
+            decision row this call can possibly write, not only the one that
+            happens to permit: an engine denial reached only after approval
+            (budget, kill switch, a plan limit) gets them exactly the same
+            way the permitted `exec_intent` row does. `None` for every call
+            when this is not a resumption at all, the same as
+            `resumed_approvers`/etc. above."""
+            kwargs.setdefault("packet_digest", resumed_packet_digest)
+            kwargs.setdefault("packet_format", resumed_packet_format)
+            kwargs.setdefault("basis", resumed_basis)
+            kwargs.setdefault("renderer", resumed_renderer)
+            return audit.append(conn, request, decision_obj, kind=kind, now=now, **kwargs)  # type: ignore[arg-type]
+
         # 2. POLICY LOOKUP / DEFAULT-DENY.
         policy = store.get(conn, request.action_type)
         nominal_tier = policy.tier
@@ -449,12 +464,9 @@ def _decide_and_reserve(
                         reason_code=CheckId.MALFORMED,
                         detail=f"param {rule.param!r} is not an interpretable URL: {exc}",
                     )
-                    aid = audit.append(
-                        conn,
-                        request,
+                    aid = _audit_append(
                         decision,
                         kind="decision",
-                        now=now,
                         approval_ref_status=ref_status,
                         undo_of=undo_of,
                         malformed_kind="url_canonicalization",
@@ -523,12 +535,9 @@ def _decide_and_reserve(
                     f"human's approval) to allow it"
                 ),
             )
-            aid = audit.append(
-                conn,
-                request,
+            aid = _audit_append(
                 decision,
                 kind="decision",
-                now=now,
                 approval_ref_status=ref_status,
                 undo_of=undo_of,
                 opaque_class=opaque_class,
@@ -595,12 +604,9 @@ def _decide_and_reserve(
                         "outcome yet; held for a person to settle before this proceeds"
                     ),
                 )
-                aid = audit.append(
-                    conn,
-                    request,
+                aid = _audit_append(
                     decision,
                     kind="decision",
-                    now=now,
                     approval_id=approval_id,
                     approval_ref_status=ref_status,
                     undo_of=undo_of,
@@ -642,12 +648,9 @@ def _decide_and_reserve(
                     reason_code=CheckId.KILL_SWITCH,
                     detail="kill switch engaged; approved action blocked",
                 )
-                aid = audit.append(
-                    conn,
-                    request,
+                aid = _audit_append(
                     decision,
                     kind="decision",
-                    now=now,
                     approval_ref_status=ref_status,
                     undo_of=undo_of,
                     opaque_class=opaque_class,
@@ -813,12 +816,9 @@ def _decide_and_reserve(
                     reason_code=CheckId.EXTERNAL_AUTHORIZATION,
                     detail="denied by the mandate-layer authority",
                 )
-                aid = audit.append(
-                    conn,
-                    request,
+                aid = _audit_append(
                     decision,
                     kind="decision",
-                    now=now,
                     approval_ref_status=ref_status,
                     undo_of=undo_of,
                     opaque_class=opaque_class,
@@ -894,12 +894,9 @@ def _decide_and_reserve(
                 ),
                 untrusted_matched=untrusted_denied_matched,
             )
-            aid = audit.append(
-                conn,
-                request,
+            aid = _audit_append(
                 decision,
                 kind="decision",
-                now=now,
                 approval_ref_status=ref_status,
                 undo_of=undo_of,
                 opaque_class=opaque_class,
@@ -975,12 +972,9 @@ def _decide_and_reserve(
                 sequence_rule_matched=seq_result.matched_rule,
                 sequence_history_incomplete=sequence_history_incomplete,
             )
-            aid = audit.append(
-                conn,
-                request,
+            aid = _audit_append(
                 decision,
                 kind="decision",
-                now=now,
                 approval_ref_status=ref_status,
                 undo_of=undo_of,
                 opaque_class=opaque_class,
@@ -1025,12 +1019,9 @@ def _decide_and_reserve(
                 nominal_tier=nominal_tier,
                 reason_code=CheckId.OBSERVE,
             )
-            aid = audit.append(
-                conn,
-                request,
+            aid = _audit_append(
                 decision,
                 kind="decision",
-                now=now,
                 approval_ref_status=ref_status,
                 undo_of=undo_of,
                 opaque_class=opaque_class,
@@ -1094,12 +1085,9 @@ def _decide_and_reserve(
                     sequence_history_incomplete if policy.sequence is not None else None
                 ),
             )
-            aid = audit.append(
-                conn,
-                request,
+            aid = _audit_append(
                 decision,
                 kind="decision",
-                now=now,
                 approval_ref_status=ref_status,
                 undo_of=undo_of,
                 opaque_class=opaque_class,
@@ -1156,12 +1144,9 @@ def _decide_and_reserve(
                         sequence_history_incomplete if policy.sequence is not None else None
                     ),
                 )
-                aid = audit.append(
-                    conn,
-                    request,
+                aid = _audit_append(
                     decision,
                     kind="decision",
-                    now=now,
                     approval_ref_status=ref_status,
                     undo_of=undo_of,
                     opaque_class=opaque_class,
@@ -1235,12 +1220,9 @@ def _decide_and_reserve(
                         sequence_history_incomplete if policy.sequence is not None else None
                     ),
                 )
-                aid = audit.append(
-                    conn,
-                    request,
+                aid = _audit_append(
                     decision,
                     kind="decision",
-                    now=now,
                     approval_ref_status=ref_status,
                     undo_of=undo_of,
                     opaque_class=opaque_class,
@@ -1290,12 +1272,9 @@ def _decide_and_reserve(
                     sequence_history_incomplete if policy.sequence is not None else None
                 ),
             )
-            aid = audit.append(
-                conn,
-                request,
+            aid = _audit_append(
                 decision,
                 kind="decision",
-                now=now,
                 approval_ref_status=ref_status,
                 undo_of=undo_of,
                 opaque_class=opaque_class,
@@ -1368,12 +1347,9 @@ def _decide_and_reserve(
                             "expired before it was answered"
                         ),
                     )
-                    aid = audit.append(
-                        conn,
-                        request,
+                    aid = _audit_append(
                         decision,
                         kind="decision",
-                        now=now,
                         approval_ref_status=ref_status,
                         undo_of=undo_of,
                         opaque_class=opaque_class,
@@ -1409,12 +1385,9 @@ def _decide_and_reserve(
                                 "resume key would have reused"
                             ),
                         )
-                        aid = audit.append(
-                            conn,
-                            request,
+                        aid = _audit_append(
                             decision,
                             kind="decision",
-                            now=now,
                             approval_ref_status=ref_status,
                             undo_of=undo_of,
                             opaque_class=opaque_class,
@@ -1467,12 +1440,9 @@ def _decide_and_reserve(
                     sequence_history_incomplete if policy.sequence is not None else None
                 ),
             )
-            aid = audit.append(
-                conn,
-                request,
+            aid = _audit_append(
                 decision,
                 kind="decision",
-                now=now,
                 approval_ref_status=ref_status,
                 approval_id=approval_id,
                 undo_of=undo_of,
@@ -1532,12 +1502,9 @@ def _decide_and_reserve(
                     plan_match.consumed_amount_after if plan_match is not None else None
                 ),
             )
-            aid = audit.append(
-                conn,
-                request,
+            aid = _audit_append(
                 decision,
                 kind="decision",
-                now=now,
                 approval_ref_status=ref_status,
                 undo_of=undo_of,
                 opaque_class=opaque_class,
@@ -1611,12 +1578,9 @@ def _decide_and_reserve(
                     sequence_history_incomplete if policy.sequence is not None else None
                 ),
             )
-            aid = audit.append(
-                conn,
-                request,
+            aid = _audit_append(
                 decision,
                 kind="decision",
-                now=now,
                 approval_ref_status=ref_status,
                 undo_of=undo_of,
                 opaque_class=opaque_class,
@@ -1698,12 +1662,9 @@ def _decide_and_reserve(
         permit_jti = (
             secrets.token_urlsafe(16) if policy.bound_permit_action_type is not None else None
         )
-        intent_id = audit.append(
-            conn,
-            request,
+        intent_id = _audit_append(
             intent_decision,
             kind="exec_intent",
-            now=now,
             approval_ref_status=ref_status,
             undo_until=undo_until,
             undo_of=undo_of,
@@ -1714,10 +1675,6 @@ def _decide_and_reserve(
             permit_jti=permit_jti,
             resume_thread_id=thread_id,
             resume_tool_call_id=tool_call_id,
-            packet_digest=resumed_packet_digest,
-            packet_format=resumed_packet_format,
-            basis=resumed_basis,
-            renderer=resumed_renderer,
         )
 
         # 10b. RESERVATION LEDGER — if this permit reserved budget, record the

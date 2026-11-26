@@ -30,7 +30,7 @@ from onedoor.decision_digest import canonical_row_record
 from onedoor.guardrail import approvals, policy_loader
 from onedoor.guardrail.decision import PermittedIntent, decide_and_reserve
 from onedoor.guardrail.executor import EngineConfig, evaluate_and_execute
-from onedoor.guardrail.models import Bounds, Policy, Tier
+from onedoor.guardrail.models import ActionResult, Bounds, Caps, CheckId, Decision, Policy, Tier
 from onedoor.guardrail.registry import ConnectorRegistry
 from onedoor.permit import approval_packet, jwk, jws
 from onedoor.store.clock import from_iso
@@ -205,3 +205,75 @@ def test_approve_with_a_channel_carries_the_real_basis_onto_every_surface(
     exported = canonical_row_record(dict(raw_row))
     assert exported["packet_digest"] == expected_digest
     assert exported["basis"] == "presented"
+
+
+def test_an_engine_denial_after_approval_still_carries_section7_onto_that_row(
+    conn: Connection, registry: ConnectorRegistry, config: EngineConfig
+) -> None:
+    """A resumption the engine denies on a LATER check (here, the daily
+    rate cap) never reaches `exec_intent` at all -- it writes one of the
+    many other `kind="decision"` rows `_decide_and_reserve` can produce.
+    `_audit_append`, the one place every such call in that function goes
+    through, must still carry the four Section 7 values onto it, the
+    exact same way `exec_intent`'s own call already does."""
+    action = "demo.confirm_once_s7"
+    policy_loader.upsert(
+        conn,
+        Policy(
+            action_type=action,
+            tier=Tier.CONFIRM,
+            dry_run=False,
+            caps=Caps(daily_rate=1),
+            bounds=Bounds(strict_params=False),
+        ),
+    )
+    registry.register(action, mock.act_ok)
+
+    def _propose() -> int:
+        result = evaluate_and_execute(
+            make_request(action, now=FROZEN_NOW),
+            conn=conn,
+            registry=registry,
+            config=config,
+            now=FROZEN_NOW,
+        )
+        assert result.approval_id is not None
+        return result.approval_id
+
+    def _resume_raw(approval_id: int, *, channel: str | None) -> ActionResult:
+        approved = approvals.cas_approve(conn, approval_id, "sess-1", FROZEN_NOW, channel=channel)
+        proposal_audit_id = approvals.proposed_audit_id(conn, approval_id)
+        proposer_principal = approvals.proposed_decide_principal(conn, approval_id)
+        resumed = approved.model_copy(update={"request_id": uuid4(), "created_at": FROZEN_NOW})
+        return evaluate_and_execute(
+            resumed,
+            conn=conn,
+            registry=registry,
+            config=config,
+            now=FROZEN_NOW,
+            approved_override=True,
+            resumes_audit_id=proposal_audit_id,
+            consumes_approval=approval_id,
+            principal=proposer_principal,
+        )
+
+    first_id = _propose()
+    second_id = _propose()
+    expected_digest = _expected_packet_digest(conn, second_id)
+
+    # Spends the one-per-day cap, so the second resumption below is denied
+    # by it, never reaching exec_intent.
+    first = _resume_raw(first_id, channel="key")
+    assert first.decision.decision == Decision.EXECUTED
+
+    second = _resume_raw(second_id, channel=None)
+    assert second.decision.decision == Decision.DENIED
+    assert second.decision.reason_code == CheckId.RATE_EXHAUSTED
+
+    row = conn.execute(
+        "SELECT packet_digest, basis FROM actions_audit WHERE id=?", (second.audit_id,)
+    ).fetchone()
+    assert row["packet_digest"] == expected_digest, (
+        "the denying decision row must still carry the real packet digest"
+    )
+    assert row["basis"] is None, "no channel was given, so no basis -- even on a denial"
