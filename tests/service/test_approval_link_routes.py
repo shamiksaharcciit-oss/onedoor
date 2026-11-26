@@ -148,6 +148,22 @@ def test_post_denies_when_the_token_names_deny(client: TestClient) -> None:
     assert r.json() == {"status": "denied", "approval_id": approval_id}
 
 
+def test_post_denies_through_a_link_and_records_the_channel(client: TestClient) -> None:
+    approval_id = _propose(client)
+    token = _link(approval_id, action="deny", recipient="ops@example.test")
+
+    r = client.post(f"/v1/approvals/by-link/{token}")
+    assert r.status_code == 200
+
+    engine = client.app.state.engine  # type: ignore[attr-defined]
+    row = engine.conn.execute(
+        "SELECT decided_channel FROM approvals WHERE id=?", (approval_id,)
+    ).fetchone()
+    assert row["decided_channel"] == "link", (
+        "a by-link denial must record its own channel, the same way a by-link approval already does"
+    )
+
+
 def test_a_second_presentation_of_the_same_link_is_refused(client: TestClient) -> None:
     approval_id = _propose(client)
     token = _link(approval_id)

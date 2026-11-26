@@ -904,7 +904,9 @@ def create_app(
                             # fully decided.
                             return _recorded_reply(claims.approval_id, exc)
                     else:
-                        approvals.deny(state.conn, claims.approval_id, claims.recipient, now)
+                        approvals.deny(
+                            state.conn, claims.approval_id, claims.recipient, now, channel="link"
+                        )
                         outcome = "denied"
                 except ApprovalError as exc:
                     raise HTTPException(status_code=409, detail=str(exc)) from exc
