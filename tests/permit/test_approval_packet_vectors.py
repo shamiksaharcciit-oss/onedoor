@@ -1,6 +1,6 @@
 """`onedoor.permit.approval_packet` against the frozen golden vectors
 (docs/approval-packet-v1.vectors.json, format `onedoor-approval-packet/1`,
-frozen at `3778a98f8b1b94e76a882d0002f0466c39c4b36c`).
+frozen per docs/approval-packet-v1.md's own header).
 
 The vectors file carries each packet's own *rendered* bytes, never the
 authored inputs that produced them (only V03/V08/V12's `params` decimal
