@@ -496,11 +496,14 @@ class ApprovalNotify(BaseModel):
     feature."""
 
     model_config = ConfigDict(extra="forbid")
-    channel: Literal["email", "webhook"]
+    channel: Literal["email", "webhook", "teams"]
     recipient: str
-    """An email address (`channel: email`) or a webhook URL (`channel:
-    webhook`) -- the identity the approve/deny links are sent to, and the
-    same identity recorded as having approved once a link is presented."""
+    """An email address (`channel: email`), a webhook URL (`channel:
+    webhook`), or the approver's own identity (`channel: teams`, a
+    declaration of who the deployment's one configured Teams webhook
+    reaches -- onedoor cannot see or check where it actually posts) --
+    the identity the approve/deny links are sent to, and the same
+    identity recorded as having approved once a link is presented."""
 
 
 class Policy(BaseModel):
