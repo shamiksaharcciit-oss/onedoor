@@ -210,22 +210,31 @@ def notify(
                 )
                 sent = True
         elif notify_policy.channel == "teams":
+            # Its own try/except, never the shared one below: a failed POST's
+            # exception text can echo the URL it failed to call (urllib's own
+            # HTTPError/URLError often embed it), and that URL is a secret no
+            # other channel's failure path needs to redact. The log line
+            # names only "the Teams webhook", never the URL itself.
             if config.teams_webhook_url is None:
                 log.warning(
                     "approval #%s: channel is teams, but no webhook configured", approval_id
                 )
             else:
-                _send_teams(
-                    config.teams_webhook_url,
-                    approval_id=approval_id,
-                    action_type=action_type,
-                    cost_eur=cost_eur,
-                    proposed_by=proposed_by,
-                    expires_at=now + timedelta(seconds=ttl_seconds),
-                    approve_url=approve_url,
-                    deny_url=deny_url,
-                )
-                sent = True
+                try:
+                    _send_teams(
+                        config.teams_webhook_url,
+                        approval_id=approval_id,
+                        action_type=action_type,
+                        cost_eur=cost_eur,
+                        proposed_by=proposed_by,
+                        expires_at=now + timedelta(seconds=ttl_seconds),
+                        approve_url=approve_url,
+                        deny_url=deny_url,
+                    )
+                    sent = True
+                except Exception:
+                    log.warning("approval #%s: the Teams webhook refused the message", approval_id)
+            return NotifyResult(approve_url=approve_url, deny_url=deny_url, sent=sent)
     except Exception as exc:  # a send failure must never touch the approval's own state
         sent = False
         log.warning(
