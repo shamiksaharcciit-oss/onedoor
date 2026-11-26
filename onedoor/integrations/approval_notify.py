@@ -1,13 +1,18 @@
-"""Signed approval links: the notify adapter (onedoor 0.11).
+"""Signed approval links: the notify adapter (onedoor 0.11; Teams, 0.13).
 
 Given an approval id and a policy-configured recipient, builds the
 approve link and the deny link (two separate tokens, signed under the
-currently-configured signing key id) and calls a deployment-supplied
-``send_email(to, subject, body)`` or ``send_webhook(url, payload)`` -- the
-same "deployment supplies the mechanism" shape as `mandate_resolver` and
-`escalation_resolver`. Neither sender has a default implementation here:
-this module never constructs a socket of its own, only calls whatever
-callable it was given.
+currently-configured signing key id) and, for `email`/`webhook`, calls a
+deployment-supplied ``send_email(to, subject, body)`` or
+``send_webhook(url, payload)`` -- the same "deployment supplies the
+mechanism" shape as `mandate_resolver` and `escalation_resolver`. Neither
+sender has a default implementation here: this module never constructs a
+socket of its own for them, only calls whatever callable it was given.
+
+`teams` is different: onedoor itself posts, via `_send_teams`, to the one
+webhook URL `NotifyConfig.teams_webhook_url` names -- there is no
+deployer-supplied mechanism to call, the same way `service/notify.py`'s
+own `WebhookNotifier` posts for itself rather than taking a sender.
 
 A send failure never touches the underlying approval's own state -- the
 Tier-3 hold stands exactly as it would have if no link had ever been
@@ -17,10 +22,13 @@ approved action.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
+import urllib.request
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Protocol
 
 from onedoor.guardrail import approval_link
@@ -28,6 +36,8 @@ from onedoor.guardrail.approval_link import NotifyConfig
 from onedoor.guardrail.models import ApprovalNotify
 
 log = logging.getLogger("onedoor.integrations.approval_notify")
+
+TEAMS_SEND_TIMEOUT_SECONDS = 5.0
 
 _TOKEN_SHAPE_RE = re.compile(r"[A-Za-z0-9_-]{20,}")
 """A link token is a long base64url run,
@@ -55,6 +65,33 @@ def _link_url(config: NotifyConfig, token: str) -> str:
     return f"{config.approval_link_base_url}/{token}"
 
 
+def _send_teams(
+    url: str,
+    *,
+    approval_id: int,
+    action_type: str,
+    cost_eur: Decimal,
+    proposed_by: str | None,
+    expires_at: datetime,
+    approve_url: str,
+    deny_url: str,
+) -> None:
+    """A plain-text Teams Workflows message -- action type, cost, proposer,
+    expiry, and the two links. Never `request.params`: the message names
+    exactly these fields and nothing else from the request."""
+    text = (
+        f"onedoor approval #{approval_id}: {action_type}, {cost_eur} EUR, "
+        f"proposed by {proposed_by or 'unknown'}, expires {expires_at.isoformat()}\n"
+        f"Approve: {approve_url}\nDeny: {deny_url}"
+    )
+    req = urllib.request.Request(
+        url,
+        data=json.dumps({"text": text}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    urllib.request.urlopen(req, timeout=TEAMS_SEND_TIMEOUT_SECONDS).close()
+
+
 @dataclass(frozen=True)
 class NotifyResult:
     approve_url: str
@@ -76,6 +113,9 @@ def notify(
     now: datetime,
     ttl_seconds: int,
     request_digest: str,
+    action_type: str = "",
+    cost_eur: Decimal = Decimal(0),
+    proposed_by: str | None = None,
     send_email: EmailSender | None = None,
     send_webhook: WebhookSender | None = None,
 ) -> NotifyResult | None:
@@ -92,6 +132,12 @@ def notify(
     `approvals.resume_digest(action_type, params)` -- required, not
     computed here, since this module has no database access of its own
     and the caller already has the request in hand.
+
+    `action_type`/`cost_eur`/`proposed_by` are used only by the `teams`
+    channel's message (0.13); `email`/`webhook` ignore them, unchanged.
+    The message's own expiry is `now + ttl_seconds` -- the same
+    computation `approval_link.issue` itself makes for the token's own
+    `exp`, so no separate `expires_at` parameter is needed.
 
     Never raises: a missing sender for the configured channel, a sender
     that itself raises, or `issue()` itself raising
@@ -161,6 +207,23 @@ def notify(
                         "approve_url": approve_url,
                         "deny_url": deny_url,
                     },
+                )
+                sent = True
+        elif notify_policy.channel == "teams":
+            if config.teams_webhook_url is None:
+                log.warning(
+                    "approval #%s: channel is teams, but no webhook configured", approval_id
+                )
+            else:
+                _send_teams(
+                    config.teams_webhook_url,
+                    approval_id=approval_id,
+                    action_type=action_type,
+                    cost_eur=cost_eur,
+                    proposed_by=proposed_by,
+                    expires_at=now + timedelta(seconds=ttl_seconds),
+                    approve_url=approve_url,
+                    deny_url=deny_url,
                 )
                 sent = True
     except Exception as exc:  # a send failure must never touch the approval's own state
