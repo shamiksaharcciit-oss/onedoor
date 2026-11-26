@@ -553,6 +553,12 @@ class Policy(BaseModel):
     `untrusted` list by exact string equality. `None` (the default) means this
     action type never checks provenance at all, whatever the caller marks --
     unaffected, the same opt-in default every field here has."""
+    sensitive_params: list[str] = Field(default_factory=list)
+    """Dotted paths into `params` (approval-packet-v1.md Section 2) the
+    approval packet (0.13) redacts unconditionally -- the policy alone
+    decides, with no caller half, unlike `untrusted_params` above. An empty
+    list (the default) means this action type has no sensitive param at all;
+    unaffected, the same opt-in default every field here has."""
     sequence: SequencePolicy | None = None
     """This action type's own tag and the rules checked against its session's
     prior settled actions. `None` (the default) means this action type is

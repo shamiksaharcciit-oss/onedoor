@@ -98,6 +98,39 @@ def build_packet(
     }
 
 
+def _redact_at_path(node: dict[str, Any], segments: list[str]) -> None:
+    key = segments[0]
+    if key not in node:
+        return
+    if len(segments) == 1:
+        node[key] = redact_param(node[key])
+        return
+    child = node[key]
+    if not isinstance(child, dict):
+        return
+    copy_of_child = dict(child)
+    node[key] = copy_of_child
+    _redact_at_path(copy_of_child, segments[1:])
+
+
+def resolve_sensitive_paths(params: Mapping[str, Any], paths: list[str]) -> dict[str, Any]:
+    """Section 2: a copy of `params` with every path in `paths` that
+    resolves replaced by `redact_param` of the value there. Each path is a
+    `.`-separated chain of exact object keys into `params` itself -- not
+    prefixed by the word "params" -- applied left to right. A path that
+    does not resolve (a missing key, or a non-object value at a non-final
+    segment) matches nothing: never an error, and `params` is unchanged at
+    that path. Arrays are out of scope for `/1`: a path whose resolution
+    would have to pass through a list segment does not match either, since
+    a list value is never a `dict` and so never satisfies the
+    `isinstance(child, dict)` check a non-final segment requires.
+    """
+    result = dict(params)
+    for path in paths:
+        _redact_at_path(result, path.split("."))
+    return result
+
+
 def packet_digest(packet: Mapping[str, Any]) -> str:
     """Section 6."""
     body = PACKET_DOMAIN_TAG + b"\x00" + jcs.canonical_bytes(dict(packet))
