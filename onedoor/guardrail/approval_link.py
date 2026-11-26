@@ -97,6 +97,12 @@ class NotifyConfig:
     deployment (replayed from a restored backup of one, for instance)
     is refused rather than accepted just because the signature verifies
     under a signing key the two happen to share."""
+    teams_webhook_url: str | None = None
+    """A Teams Workflows webhook URL, a secret, never logged. `None` (the
+    default) means the `teams` notify channel is off; the operator
+    configures the Workflow itself to post only to a 1:1 chat with the
+    named approver -- onedoor cannot see or check where it actually
+    posts."""
 
     def __post_init__(self) -> None:
         if not self.approval_link_issuer:

@@ -48,6 +48,7 @@ every path that writes it.
 
 from __future__ import annotations
 
+import dataclasses
 import hmac
 import json
 import logging
@@ -340,6 +341,15 @@ class EngineState:
         # default) means the by-link routes refuse everything with 404, and
         # the propose path's own notify step never fires -- the feature is
         # off, unaffected, the same opt-in default every 0.11 feature has.
+        #
+        # The Teams webhook (0.13) is read from the environment the same way
+        # build_notifier() already reads its own -- but only ever onto an
+        # existing notify_config: with none at all, there is no base
+        # URL/signing keys to issue a link under in the first place, so a
+        # webhook URL alone cannot make Teams work.
+        teams_webhook_url = os.environ.get("ONEDOOR_TEAMS_APPROVAL_WEBHOOK") or None
+        if notify_config is not None and teams_webhook_url is not None:
+            notify_config = dataclasses.replace(notify_config, teams_webhook_url=teams_webhook_url)
         self.notify_config = notify_config
         self.send_email = send_email
         self.send_webhook = send_webhook
