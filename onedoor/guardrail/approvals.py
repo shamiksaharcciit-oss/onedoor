@@ -30,8 +30,10 @@ from onedoor.guardrail.models import (
     CheckId,
     Decision,
     JsonValue,
+    Tier,
 )
 from onedoor.guardrail.policy import PolicyStore
+from onedoor.permit import approval_packet
 from onedoor.store.clock import from_iso, to_iso
 
 RESUME_DIGEST_KIND = "onedoor/resume-request-digest/1"
@@ -423,6 +425,59 @@ def required_approvers(
     return 1
 
 
+def _resolution_packet(
+    conn: sqlite3.Connection,
+    approval_id: int,
+    request: ActionRequest,
+    *,
+    proposed_by: str | None,
+    created_at: datetime,
+    expires_at: datetime,
+    channel: str | None,
+    policy_store: PolicyStore,
+) -> tuple[str | None, str | None, str | None]:
+    """approval-packet-v1.md Sections 1-7: `(packet_digest, packet_format,
+    basis)` for the approval resolving right now, or `(None, None, None)`
+    if this approval has no `PROPOSED` row at all (defensive -- every
+    approval this engine creates today is immediately followed by one, so
+    this is never reached on a fresh database; Section 1's own values are
+    never computed from a live policy lookup as a fallback).
+
+    `tier`/`rule`/`policy_version` come from that `PROPOSED` row --
+    specifically the one `proposed_audit_id()` names, the earliest, never a
+    later `PROPOSED` row a resumed propose call under the same
+    `approval_id` can add (spec Section 1's own new sentence). `basis` is
+    derived from `channel` (Section 7): `"stated_by_caller"` iff
+    `channel == "library"`, else `"presented"`.
+    """
+    proposed_id = proposed_audit_id(conn, approval_id)
+    if proposed_id is None:
+        return None, None, None
+    proposed_row = conn.execute(
+        "SELECT effective_tier, reason_code, policy_version FROM actions_audit WHERE id=?",
+        (proposed_id,),
+    ).fetchone()
+    policy = policy_store.get(conn, request.action_type)
+    resolved_params = approval_packet.resolve_sensitive_paths(
+        request.params, policy.sensitive_params
+    )
+    packet = approval_packet.build_packet(
+        approval_id=approval_id,
+        action_type=request.action_type,
+        tier=Tier(int(proposed_row["effective_tier"])).name.lower(),
+        rule=str(proposed_row["reason_code"]),
+        params=resolved_params,
+        proposed_by=proposed_by,
+        cost_eur=request.cost_eur,
+        created_at=created_at,
+        expires_at=expires_at,
+        policy_version=proposed_row["policy_version"],
+    )
+    digest = approval_packet.packet_digest(packet)
+    basis = "stated_by_caller" if channel == "library" else "presented"
+    return digest, approval_packet.FORMAT, basis
+
+
 def cas_approve(
     conn: sqlite3.Connection,
     approval_id: int,
@@ -431,9 +486,6 @@ def cas_approve(
     *,
     policy_store: PolicyStore | None = None,
     channel: str | None = None,
-    packet_digest: str | None = None,
-    packet_format: str | None = None,
-    basis: str | None = None,
     renderer: str | None = None,
 ) -> ActionRequest:
     """Flip pending -> approved iff still pending, unexpired, and (above the
@@ -479,13 +531,14 @@ def cas_approve(
     same "nothing recorded, current behaviour" fallback this engine's other
     migrations already use.
 
-    `packet_digest`/`packet_format`/`basis`/`renderer` (approval-packet-v1.md
-    Section 7, migration `0057`) are written only when this call is the one
-    that actually resolves the approval (`fully_approved`); a vote that
-    still leaves it pending (`NeedsMoreApprovers`) never writes them, since
-    the approval has not resolved. The caller builds these from this
-    approval's own `PROPOSED` row (`proposed_audit_id()`) and passes them
-    in -- this function does not build a packet itself.
+    `packet_digest`/`packet_format`/`basis` (approval-packet-v1.md Section 7,
+    migration `0057`) are built here, from this approval's own `PROPOSED`
+    row (`_resolution_packet()`), only when this call is the one that
+    actually resolves the approval (`fully_approved`); a vote that still
+    leaves it pending (`NeedsMoreApprovers`) never writes them, since the
+    approval has not resolved. `renderer` stays the caller's to supply --
+    nothing here can derive which renderer, if any, drew a page for this
+    decision; `None` (the default) omits it, since no renderer exists yet.
 
     Do not wrap this call in `onedoor.store.db.tx` (`with tx(conn): ...`): the
     mutation is already one atomic `UPDATE`, self-contained exactly like every
@@ -499,7 +552,7 @@ def cas_approve(
     _refuse_if_mandate_gated(conn, approval_id, session_id=session_id, now=now)
     normalized_session_id = normalize_identity(session_id)
     row = conn.execute(
-        "SELECT proposed_by, state, expires_at, request_json, mandate_authority, "
+        "SELECT proposed_by, state, created_at, expires_at, request_json, mandate_authority, "
         "approvers_json, approver_channels_json, decided_at, decided_by_session, "
         "required_approvers_at_proposal "
         "FROM approvals WHERE id=?",
@@ -555,6 +608,19 @@ def cas_approve(
     new_channels = [*current_channels, channel]
     fully_approved = len(new_approvers) >= required
     new_state = "approved" if fully_approved else row["state"]
+    if fully_approved:
+        resolved_digest, resolved_format, resolved_basis = _resolution_packet(
+            conn,
+            approval_id,
+            request,
+            proposed_by=row["proposed_by"],
+            created_at=from_iso(row["created_at"]),
+            expires_at=from_iso(row["expires_at"]),
+            channel=channel,
+            policy_store=store,
+        )
+    else:
+        resolved_digest = resolved_format = resolved_basis = None
     cur = conn.execute(
         "UPDATE approvals SET approvers_json=?, approver_channels_json=?, state=?, "
         "decided_at=?, decided_by_session=?, "
@@ -569,9 +635,9 @@ def cas_approve(
             new_state,
             to_iso(now) if fully_approved else row["decided_at"],
             normalized_session_id if fully_approved else row["decided_by_session"],
-            packet_digest if fully_approved else None,
-            packet_format if fully_approved else None,
-            basis if fully_approved else None,
+            resolved_digest,
+            resolved_format,
+            resolved_basis,
             renderer if fully_approved else None,
             approval_id,
             to_iso(now),
@@ -674,10 +740,8 @@ def deny(
     now: datetime,
     *,
     channel: str | None = None,
-    packet_digest: str | None = None,
-    packet_format: str | None = None,
-    basis: str | None = None,
     renderer: str | None = None,
+    policy_store: PolicyStore | None = None,
 ) -> None:
     """Refuse a pending approval. An approver may refuse a combined approval (a mandate
     deferral on an action onedoor also escalates) before or after the ratification --
@@ -695,18 +759,35 @@ def deny(
     recorded for this decision at all -- the same "nothing recorded,
     current behaviour" fallback this engine's other migrations already use.
 
-    `packet_digest`/`packet_format`/`basis`/`renderer` (migration `0057`):
-    every call to `deny` that matches a row resolves it immediately (no
-    partial-vote state the way `cas_approve` has), so these are written
-    whenever the caller passes them, unconditionally -- the caller builds
-    them from this approval's own `PROPOSED` row the same way `cas_approve`'s
-    caller does; this function does not build a packet itself.
+    `packet_digest`/`packet_format`/`basis` (migration `0057`) are built
+    here, from this approval's own `PROPOSED` row (`_resolution_packet()`),
+    the same way `cas_approve` does -- every call to `deny` that matches a
+    row resolves it immediately (no partial-vote state the way
+    `cas_approve` has), so these are always written, never conditional on
+    anything but a matching row existing. `renderer` stays the caller's to
+    supply -- nothing here can derive which renderer, if any, drew a page
+    for this decision; `None` (the default) omits it.
     """
     row = conn.execute(
-        "SELECT mandate_authority FROM approvals WHERE id=?", (approval_id,)
+        "SELECT mandate_authority, proposed_by, created_at, expires_at, request_json "
+        "FROM approvals WHERE id=?",
+        (approval_id,),
     ).fetchone()
     if row is None or row["mandate_authority"] != 2:
         _refuse_if_mandate_gated(conn, approval_id, session_id=session_id, now=now)
+    resolved_digest = resolved_format = resolved_basis = None
+    if row is not None:
+        request = loads_request(row["request_json"])
+        resolved_digest, resolved_format, resolved_basis = _resolution_packet(
+            conn,
+            approval_id,
+            request,
+            proposed_by=row["proposed_by"],
+            created_at=from_iso(row["created_at"]),
+            expires_at=from_iso(row["expires_at"]),
+            channel=channel,
+            policy_store=policy_store or PolicyStore(),
+        )
     cur = conn.execute(
         "UPDATE approvals SET state='denied', decided_at=?, decided_by_session=?, "
         "decided_channel=?, packet_digest=?, packet_format=?, basis=?, renderer=? "
@@ -715,9 +796,9 @@ def deny(
             to_iso(now),
             session_id,
             channel,
-            packet_digest,
-            packet_format,
-            basis,
+            resolved_digest,
+            resolved_format,
+            resolved_basis,
             renderer,
             approval_id,
         ),
