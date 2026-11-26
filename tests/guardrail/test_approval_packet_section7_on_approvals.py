@@ -205,3 +205,27 @@ def test_an_omitted_channel_gives_no_basis_at_all(
     aid2 = _propose_single_approver(conn, registry, config)
     approvals.deny(conn, aid2, "sess-1", FROZEN_NOW)
     assert _row(conn, aid2)["basis"] is None
+
+
+def test_approving_an_approval_with_no_proposed_row_at_all_writes_no_packet(
+    conn: Connection,
+) -> None:
+    """`approvals.create()` alone, never through `evaluate_and_execute`,
+    leaves no `actions_audit` row at all for this approval --
+    `proposed_audit_id()` genuinely returns `None`, reaching
+    `_resolution_packet`'s own defensive branch (`approvals.py:456-457`)
+    for real. Never by deleting a row: the table's own append-only
+    triggers refuse that, correctly."""
+    request = make_request("demo.confirm", now=FROZEN_NOW)
+    aid = approvals.create(conn, request, ttl_seconds=3600, now=FROZEN_NOW)
+    assert approvals.proposed_audit_id(conn, aid) is None, (
+        "create() alone must never write a PROPOSED actions_audit row"
+    )
+
+    approvals.cas_approve(conn, aid, "sess-1", FROZEN_NOW, channel="key")
+    assert _row(conn, aid) == {
+        "packet_digest": None,
+        "packet_format": None,
+        "basis": None,
+        "renderer": None,
+    }
