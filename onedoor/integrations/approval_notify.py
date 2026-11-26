@@ -70,7 +70,7 @@ def _send_teams(
     *,
     approval_id: int,
     action_type: str,
-    cost_eur: Decimal,
+    cost_eur: Decimal | None,
     proposed_by: str | None,
     expires_at: datetime,
     approve_url: str,
@@ -78,9 +78,14 @@ def _send_teams(
 ) -> None:
     """A plain-text Teams Workflows message -- action type, cost, proposer,
     expiry, and the two links. Never `request.params`: the message names
-    exactly these fields and nothing else from the request."""
+    exactly these fields and nothing else from the request.
+
+    `cost_eur=None` is "cost: not stated", never "cost: 0" -- a request
+    that carried no cost at all is not the same fact as one that declared
+    a zero cost, and the message must not conflate them."""
+    cost_text = "not stated" if cost_eur is None else f"{cost_eur} EUR"
     text = (
-        f"onedoor approval #{approval_id}: {action_type}, {cost_eur} EUR, "
+        f"onedoor approval #{approval_id}: {action_type}, cost: {cost_text}, "
         f"proposed by {proposed_by or 'unknown'}, expires {expires_at.isoformat()}\n"
         f"Approve: {approve_url}\nDeny: {deny_url}"
     )
@@ -114,7 +119,7 @@ def notify(
     ttl_seconds: int,
     request_digest: str,
     action_type: str = "",
-    cost_eur: Decimal = Decimal(0),
+    cost_eur: Decimal | None = None,
     proposed_by: str | None = None,
     send_email: EmailSender | None = None,
     send_webhook: WebhookSender | None = None,
@@ -135,9 +140,12 @@ def notify(
 
     `action_type`/`cost_eur`/`proposed_by` are used only by the `teams`
     channel's message (0.13); `email`/`webhook` ignore them, unchanged.
-    The message's own expiry is `now + ttl_seconds` -- the same
-    computation `approval_link.issue` itself makes for the token's own
-    `exp`, so no separate `expires_at` parameter is needed.
+    `cost_eur=None` means the request carried no cost at all -- the
+    message says "cost: not stated", never "0" -- distinct from a request
+    that genuinely declared a zero cost. The message's own expiry is
+    `now + ttl_seconds` -- the same computation `approval_link.issue`
+    itself makes for the token's own `exp`, so no separate `expires_at`
+    parameter is needed.
 
     Never raises: a missing sender for the configured channel, a sender
     that itself raises, or `issue()` itself raising

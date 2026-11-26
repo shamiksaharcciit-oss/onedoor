@@ -600,7 +600,10 @@ def create_app(
                     ttl_seconds=state.config.approval_ttl_seconds,
                     request_digest=approvals.resume_digest(body.action_type, body.params),
                     action_type=body.action_type,
-                    cost_eur=request.cost_eur,
+                    # /v1/decide's own body has no cost_eur field at all -- request.cost_eur
+                    # is always ActionRequest's own default (0) through this route, never a
+                    # real declared cost. None here, truthfully "not stated", never "0".
+                    cost_eur=None,
                     proposed_by=state.principal(_key),
                     send_email=state.send_email,
                     send_webhook=state.send_webhook,

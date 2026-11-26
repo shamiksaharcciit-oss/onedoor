@@ -71,6 +71,36 @@ def test_a_configured_webhook_posts_exactly_the_described_fields(
     assert result.deny_url in text
 
 
+def test_no_cost_at_all_says_not_stated_never_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured_body: dict[str, dict[str, object]] = {}
+
+    class _Resp:
+        def close(self) -> None:
+            pass
+
+    def fake_urlopen(req, timeout):  # type: ignore[no-untyped-def]
+        captured_body["body"] = json.loads(req.data.decode())
+        return _Resp()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    policy = ApprovalNotify(channel="teams", recipient="ops@example.test")
+    approval_notify.notify(
+        approval_id=55,
+        notify_policy=policy,
+        config=_config("https://teams.example/webhook/abc"),
+        now=FROZEN_NOW,
+        ttl_seconds=3600,
+        request_digest="test-digest",
+        action_type="money.transfer",
+        # cost_eur omitted -- the default is None, "not stated"
+        proposed_by="agent-1",
+    )
+    text = str(captured_body["body"]["text"])
+    assert "not stated" in text
+    assert "0 EUR" not in text
+
+
 def test_no_webhook_configured_warns_and_does_not_send(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -86,6 +86,10 @@ def test_a_teams_proposal_posts_exactly_once_with_real_values(
     text = str(posted[0]["text"])
     assert "demo.teams_notified" in text
     assert str(approval_id) in text
+    # /v1/decide's own body has no cost_eur field at all -- "not stated",
+    # never "0 EUR", for every proposal made through this route.
+    assert "not stated" in text
+    assert "0 EUR" not in text
 
     engine = client.app.state.engine  # type: ignore[attr-defined]
     row = engine.conn.execute(
