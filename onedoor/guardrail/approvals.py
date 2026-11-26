@@ -431,6 +431,10 @@ def cas_approve(
     *,
     policy_store: PolicyStore | None = None,
     channel: str | None = None,
+    packet_digest: str | None = None,
+    packet_format: str | None = None,
+    basis: str | None = None,
+    renderer: str | None = None,
 ) -> ActionRequest:
     """Flip pending -> approved iff still pending, unexpired, and (above the
     request's own policy's two-person threshold) a second, DIFFERENT
@@ -474,6 +478,14 @@ def cas_approve(
     tracked for this approval at all -- the check is skipped entirely, the
     same "nothing recorded, current behaviour" fallback this engine's other
     migrations already use.
+
+    `packet_digest`/`packet_format`/`basis`/`renderer` (approval-packet-v1.md
+    Section 7, migration `0057`) are written only when this call is the one
+    that actually resolves the approval (`fully_approved`); a vote that
+    still leaves it pending (`NeedsMoreApprovers`) never writes them, since
+    the approval has not resolved. The caller builds these from this
+    approval's own `PROPOSED` row (`proposed_audit_id()`) and passes them
+    in -- this function does not build a packet itself.
 
     Do not wrap this call in `onedoor.store.db.tx` (`with tx(conn): ...`): the
     mutation is already one atomic `UPDATE`, self-contained exactly like every
@@ -545,7 +557,8 @@ def cas_approve(
     new_state = "approved" if fully_approved else row["state"]
     cur = conn.execute(
         "UPDATE approvals SET approvers_json=?, approver_channels_json=?, state=?, "
-        "decided_at=?, decided_by_session=? "
+        "decided_at=?, decided_by_session=?, "
+        "packet_digest=?, packet_format=?, basis=?, renderer=? "
         "WHERE id=? AND expires_at > ? AND (proposed_by IS NULL OR proposed_by != ?) "
         "AND approvers_json=? "
         "AND ((state='pending' AND mandate_authority IS NULL) "
@@ -556,6 +569,10 @@ def cas_approve(
             new_state,
             to_iso(now) if fully_approved else row["decided_at"],
             normalized_session_id if fully_approved else row["decided_by_session"],
+            packet_digest if fully_approved else None,
+            packet_format if fully_approved else None,
+            basis if fully_approved else None,
+            renderer if fully_approved else None,
             approval_id,
             to_iso(now),
             session_id,
@@ -657,6 +674,10 @@ def deny(
     now: datetime,
     *,
     channel: str | None = None,
+    packet_digest: str | None = None,
+    packet_format: str | None = None,
+    basis: str | None = None,
+    renderer: str | None = None,
 ) -> None:
     """Refuse a pending approval. An approver may refuse a combined approval (a mandate
     deferral on an action onedoor also escalates) before or after the ratification --
@@ -673,6 +694,13 @@ def deny(
     `approver_channels_json`. `None` (the default) means no channel is
     recorded for this decision at all -- the same "nothing recorded,
     current behaviour" fallback this engine's other migrations already use.
+
+    `packet_digest`/`packet_format`/`basis`/`renderer` (migration `0057`):
+    every call to `deny` that matches a row resolves it immediately (no
+    partial-vote state the way `cas_approve` has), so these are written
+    whenever the caller passes them, unconditionally -- the caller builds
+    them from this approval's own `PROPOSED` row the same way `cas_approve`'s
+    caller does; this function does not build a packet itself.
     """
     row = conn.execute(
         "SELECT mandate_authority FROM approvals WHERE id=?", (approval_id,)
@@ -681,9 +709,18 @@ def deny(
         _refuse_if_mandate_gated(conn, approval_id, session_id=session_id, now=now)
     cur = conn.execute(
         "UPDATE approvals SET state='denied', decided_at=?, decided_by_session=?, "
-        "decided_channel=? "
+        "decided_channel=?, packet_digest=?, packet_format=?, basis=?, renderer=? "
         "WHERE id=? AND (state='pending' OR (state='ratified' AND mandate_authority=2))",
-        (to_iso(now), session_id, channel, approval_id),
+        (
+            to_iso(now),
+            session_id,
+            channel,
+            packet_digest,
+            packet_format,
+            basis,
+            renderer,
+            approval_id,
+        ),
     )
     if cur.rowcount == 0:
         raise ApprovalError(f"approval {approval_id} not pending")
