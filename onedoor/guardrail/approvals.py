@@ -650,20 +650,40 @@ def cas_resume_ratified(conn: sqlite3.Connection, approval_id: int, now: datetim
     return loads_request(row["request_json"])
 
 
-def deny(conn: sqlite3.Connection, approval_id: int, session_id: str, now: datetime) -> None:
+def deny(
+    conn: sqlite3.Connection,
+    approval_id: int,
+    session_id: str,
+    now: datetime,
+    *,
+    channel: str | None = None,
+) -> None:
     """Refuse a pending approval. An approver may refuse a combined approval (a mandate
     deferral on an action onedoor also escalates) before or after the ratification --
     either authority saying no ends it. A mandate-only approval stays the mandate
-    authority's alone."""
+    authority's alone.
+
+    `channel` names which identity space this refusal came through -- the
+    same three values and the same meaning as `cas_approve`'s own `channel`
+    (`"key" | "link" | "library"`, `:462-476` above) -- so `basis`
+    (approval-packet-v1.md Section 7) is recorded the same way whichever
+    verdict the approval reaches. A denial is a single, terminal decision,
+    never a vote among several, so this is its own column
+    (`decided_channel`) rather than a parallel JSON list like
+    `approver_channels_json`. `None` (the default) means no channel is
+    recorded for this decision at all -- the same "nothing recorded,
+    current behaviour" fallback this engine's other migrations already use.
+    """
     row = conn.execute(
         "SELECT mandate_authority FROM approvals WHERE id=?", (approval_id,)
     ).fetchone()
     if row is None or row["mandate_authority"] != 2:
         _refuse_if_mandate_gated(conn, approval_id, session_id=session_id, now=now)
     cur = conn.execute(
-        "UPDATE approvals SET state='denied', decided_at=?, decided_by_session=? "
+        "UPDATE approvals SET state='denied', decided_at=?, decided_by_session=?, "
+        "decided_channel=? "
         "WHERE id=? AND (state='pending' OR (state='ratified' AND mandate_authority=2))",
-        (to_iso(now), session_id, approval_id),
+        (to_iso(now), session_id, channel, approval_id),
     )
     if cur.rowcount == 0:
         raise ApprovalError(f"approval {approval_id} not pending")
