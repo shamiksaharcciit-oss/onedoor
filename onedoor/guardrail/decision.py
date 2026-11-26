@@ -357,9 +357,21 @@ def _decide_and_reserve(
         resumed_approvers: list[str] | None = None
         resumed_escalated_to: str | None = None
         resumed_escalated_at: datetime | None = None
+        # Section 7 (approval-packet-v1.md): read alongside the three above, from
+        # the same row -- `cas_approve`/`deny` already computed and stored these on
+        # `approvals` at decide time (approvals.py's own `_resolution_packet`); a
+        # resumption carries them forward onto whatever row it writes next, rather
+        # than recomputing them from a (possibly now-stale) live policy lookup.
+        # `None` for a mandate-only resumption (`cas_resume_ratified` never calls
+        # `_resolution_packet`) and for every resumption before this existed.
+        resumed_packet_digest: str | None = None
+        resumed_packet_format: str | None = None
+        resumed_basis: str | None = None
+        resumed_renderer: str | None = None
         if resumed_approval_id is not None:
             approval_row = conn.execute(
-                "SELECT approvers_json, backup_approver, escalated_at FROM approvals WHERE id=?",
+                "SELECT approvers_json, backup_approver, escalated_at, packet_digest, "
+                "packet_format, basis, renderer FROM approvals WHERE id=?",
                 (resumed_approval_id,),
             ).fetchone()
             if approval_row is not None:
@@ -368,6 +380,10 @@ def _decide_and_reserve(
                 resumed_escalated_at = (
                     from_iso(approval_row["escalated_at"]) if approval_row["escalated_at"] else None
                 )
+                resumed_packet_digest = approval_row["packet_digest"]
+                resumed_packet_format = approval_row["packet_format"]
+                resumed_basis = approval_row["basis"]
+                resumed_renderer = approval_row["renderer"]
 
         # 2. POLICY LOOKUP / DEFAULT-DENY.
         policy = store.get(conn, request.action_type)
@@ -1698,6 +1714,10 @@ def _decide_and_reserve(
             permit_jti=permit_jti,
             resume_thread_id=thread_id,
             resume_tool_call_id=tool_call_id,
+            packet_digest=resumed_packet_digest,
+            packet_format=resumed_packet_format,
+            basis=resumed_basis,
+            renderer=resumed_renderer,
         )
 
         # 10b. RESERVATION LEDGER — if this permit reserved budget, record the
@@ -1742,6 +1762,7 @@ def _decide_and_reserve(
             effective_tier=effective_tier,
             policy_version=None,
             now=now,
+            packet_digest=resumed_packet_digest,
         )
 
     return PermittedIntent(
