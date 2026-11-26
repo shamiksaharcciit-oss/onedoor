@@ -180,6 +180,18 @@ too, not only links), and sends the link over a channel only the real
 approver reads — never a shared inbox or a channel the proposer can also
 see, since anyone who can read it can use it.
 
+**Teams (0.13).** `channel: teams` on a policy's `approval_notify`
+(`recipient` names the approver it is a declaration for, not a routing
+address) posts the same approve/deny links to one deployment-wide Teams
+Workflows webhook, read from `ONEDOOR_TEAMS_APPROVAL_WEBHOOK` (set
+alongside the factory module above; a secret, never logged — off unless
+set). The operator configures that Workflow itself to post to a 1:1 chat
+with the named approver, and only that one — never a shared channel or
+group chat. **onedoor cannot see or check where the webhook actually
+posts**; the link inside it is the same bearer credential every other
+channel's link already is (above), so landing it anywhere else hands out
+that same credential the way a shared inbox would.
+
 **A link vote grants; it does not resume.** Like
 `/grant`, not `/approve`: the by-link POST route flips the approval's own
 state and nothing else, never calling back into the decide pipeline to

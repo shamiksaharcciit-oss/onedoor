@@ -350,6 +350,10 @@ class EngineState:
         teams_webhook_url = os.environ.get("ONEDOOR_TEAMS_APPROVAL_WEBHOOK") or None
         if notify_config is not None and teams_webhook_url is not None:
             notify_config = dataclasses.replace(notify_config, teams_webhook_url=teams_webhook_url)
+            log.info(
+                "Teams approval notifications enabled: the link each message carries is a "
+                "bearer credential; the configured webhook must post to a 1:1 chat only"
+            )
         self.notify_config = notify_config
         self.send_email = send_email
         self.send_webhook = send_webhook
