@@ -30,6 +30,8 @@ marks a value that needs a new field to exist at all.
 | `expires_at` | string | yes | `approvals.expires_at` (`approvals.py:204`), re-rendered per §5. |
 | `policy_version` | string | yes | The same `PROPOSED` row's `actions_audit.policy_version` (`audit.py:312`, stamped from `policy_current` at decision time, `audit.py:551,707`) — the same value already carried as a bound-permit claim (`bound_permit.py:112-113`), not a second scheme. |
 
+Every `PROPOSED` row cited above is the PROPOSED row written when the approval was created — `approvals.proposed_audit_id()`'s own earliest-row read (`approvals.py:672-689`), never a later `PROPOSED` row a resumed propose call under the same `approval_id` can add (`decision.py:1340-1454`).
+
 No other member. A field not listed here never appears in a packet, in
 `/1` or in any later format that keeps calling itself `/1` — see
 "Versioning".
