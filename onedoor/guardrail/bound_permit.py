@@ -67,6 +67,7 @@ def issue(
     policy_version: str | None,
     now: datetime,
     lifetime_seconds: int = DEFAULT_LIFETIME_SECONDS,
+    packet_digest: str | None = None,
 ) -> str:
     """Issue a bound permit JWS, compact form, for one permitted action.
 
@@ -80,6 +81,12 @@ def issue(
     Raises `BoundPermitUnavailable` if the request carries no presenter key
     thumbprint: `cnf.jkt` is REQUIRED across a trust boundary (step 2's own
     check), and `present_bound` is exactly that boundary.
+
+    `packet_digest` (approval-packet-v1.md Section 7) is a new claim,
+    parallel to `action_digest` above -- `policy_version` and `tier` already
+    exist as claims and are not re-asserted a second time for this. `None`
+    (the default) omits the claim entirely, the same conditional
+    `policy_version` already follows just below.
     """
     if policy.present_bound is None or policy.bound_permit_action_type is None:
         raise BoundPermitUnavailable("policy declares no present_bound/bound_permit_action_type")
@@ -111,5 +118,7 @@ def issue(
     }
     if policy_version is not None:
         claims["policy_version"] = policy_version
+    if packet_digest is not None:
+        claims["packet_digest"] = packet_digest
     header: dict[str, object] = {"alg": "EdDSA", "kid": issuer_key_id, "typ": "aadp-permit+jwt"}
     return jws_encode(header, claims, issuer_private_key)

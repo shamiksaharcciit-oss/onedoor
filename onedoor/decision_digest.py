@@ -37,6 +37,10 @@ OMIT_WHEN_NONE: tuple[str, ...] = (
     "resume_key_principal_mismatch",
     "resume_thread_id",
     "resume_tool_call_id",
+    "packet_digest",
+    "packet_format",
+    "basis",
+    "renderer",
 )
 """Columns omitted from `canonical_row_record` when `None`, each because a row
 sealed before the column existed must not change digest the moment `ALTER
@@ -120,6 +124,14 @@ def canonical_row_record(row: sqlite3.Row | Mapping[str, object]) -> dict[str, o
     `exec_intent` row no caller gave a resume key for, before or after --
     only a row a caller DID give one for sets real values, which ARE
     included.
+
+    `packet_digest`/`packet_format`/`basis`/`renderer` (migration `0056`,
+    approval-packet-v1.md Section 7) are the same exception again: `None`
+    on every row before `0056`, and `None` on every decision that never
+    resolves an approval at all, before or after -- only the decision that
+    DOES resolve one (approve or deny) sets real values for the first three
+    (`renderer` stays `None` even then, unless something actually drew a
+    page), which ARE included.
     """
     keys = row.keys()
     record: dict[str, object] = {}

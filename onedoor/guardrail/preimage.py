@@ -313,6 +313,22 @@ EXCLUDED: dict[str, str] = {
         "a 0.12 feature's own receipt member (migration 0054), the same reason "
         "and the same treatment as untrusted_matched_json just above"
     ),
+    "packet_digest": (
+        "a 0.13 feature's own receipt member (migration 0056), the same reason "
+        "and the same treatment as untrusted_matched_json just above"
+    ),
+    "packet_format": (
+        "a 0.13 feature's own receipt member (migration 0056), the same reason "
+        "and the same treatment as untrusted_matched_json just above"
+    ),
+    "basis": (
+        "a 0.13 feature's own receipt member (migration 0056), the same reason "
+        "and the same treatment as untrusted_matched_json just above"
+    ),
+    "renderer": (
+        "a 0.13 feature's own receipt member (migration 0056), the same reason "
+        "and the same treatment as untrusted_matched_json just above"
+    ),
 }
 """Every column NOT in the preimage, each with the reason.
 

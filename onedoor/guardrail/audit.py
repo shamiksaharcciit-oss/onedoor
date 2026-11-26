@@ -349,6 +349,10 @@ _INSERT_COLUMNS: tuple[str, ...] = (
     "escalated_at",
     "resume_thread_id",
     "resume_tool_call_id",
+    "packet_digest",
+    "packet_format",
+    "basis",
+    "renderer",
 )
 """Every column an append writes.
 
@@ -409,6 +413,10 @@ def append(
     resume_key_principal_mismatch: bool | None = None,
     resume_thread_id: str | None = None,
     resume_tool_call_id: str | None = None,
+    packet_digest: str | None = None,
+    packet_format: str | None = None,
+    basis: str | None = None,
+    renderer: str | None = None,
 ) -> int:
     """Insert one audit row and return its id.
 
@@ -445,6 +453,10 @@ def append(
         resume_key_principal_mismatch=resume_key_principal_mismatch,
         resume_thread_id=resume_thread_id,
         resume_tool_call_id=resume_tool_call_id,
+        packet_digest=packet_digest,
+        packet_format=packet_format,
+        basis=basis,
+        renderer=renderer,
     )
     if chaining_on(conn):
         _stamp_chain(conn, values, _read_tip(conn))
@@ -499,6 +511,10 @@ def _row_values(
     resume_key_principal_mismatch: bool | None = None,
     resume_thread_id: str | None = None,
     resume_tool_call_id: str | None = None,
+    packet_digest: str | None = None,
+    packet_format: str | None = None,
+    basis: str | None = None,
+    renderer: str | None = None,
 ) -> dict[str, object]:
     """One row's column values, shared by the immediate and buffered paths.
 
@@ -639,6 +655,17 @@ def _row_values(
             # one for, before or after.
             "resume_thread_id": resume_thread_id,
             "resume_tool_call_id": resume_tool_call_id,
+            # approval-packet-v1.md Section 7 (migration `0056`): set only on the
+            # decision that RESOLVES an approval (approve or deny), never on the
+            # PROPOSED row that precedes it and never computed here -- the caller
+            # (commit 5) builds the packet from that PROPOSED row's own
+            # effective_tier/reason_code/policy_version and passes the result
+            # straight through. `None` for every row before this column existed,
+            # and for every decision that never resolves an approval at all.
+            "packet_digest": packet_digest,
+            "packet_format": packet_format,
+            "basis": basis,
+            "renderer": renderer,
             # `preimage_version` is NOT set here: `_stamp_chain` owns it, because that
             # is where the sealing version is chosen. Setting it in two places is how
             # the two came apart (see `_stamp_chain`).
