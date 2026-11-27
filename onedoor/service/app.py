@@ -763,7 +763,9 @@ def create_app(
     def deny(approval_id: int, _key: str = Depends(require_admin)) -> dict[str, str]:
         with state.lock:
             try:
-                approvals.deny(state.conn, approval_id, state.principal(_key), now_utc())
+                approvals.deny(
+                    state.conn, approval_id, state.principal(_key), now_utc(), channel="key"
+                )
             except ApprovalError as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {"status": "denied"}
