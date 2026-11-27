@@ -393,11 +393,21 @@ def _decide_and_reserve(
             (budget, kill switch, a plan limit) gets them exactly the same
             way the permitted `exec_intent` row does. `None` for every call
             when this is not a resumption at all, the same as
-            `resumed_approvers`/etc. above."""
+            `resumed_approvers`/etc. above.
+
+            `approval_id` defaults the same way: `deny()`'s own decision row
+            has always set it (it knows which approval it resolved without
+            needing this helper), but nothing here ever passed it for a
+            RESUMED row, so the one case `deny()` already got right stayed
+            unreachable by the id alone on the approved side. Never
+            overrides an explicit `approval_id=` -- the PROPOSE branch below
+            already passes its own, a fresh approval this call just created,
+            not one it resumed."""
             kwargs.setdefault("packet_digest", resumed_packet_digest)
             kwargs.setdefault("packet_format", resumed_packet_format)
             kwargs.setdefault("basis", resumed_basis)
             kwargs.setdefault("renderer", resumed_renderer)
+            kwargs.setdefault("approval_id", resumed_approval_id)
             return audit.append(conn, request, decision_obj, kind=kind, now=now, **kwargs)  # type: ignore[arg-type]
 
         # 2. POLICY LOOKUP / DEFAULT-DENY.
