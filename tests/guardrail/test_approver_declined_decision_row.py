@@ -1,20 +1,20 @@
-"""approval-packet-v1.md Section 7 / the round trip (30yj, 30yk): a plain
+"""approval-packet-v1.md Section 7 / the round trip: a plain
 deny (`approvals.deny()`, never through `decide_and_reserve`) now writes a
 `kind="decision"` DENIED row too, not only the §7 values onto the `approvals`
-row -- "a denial is a decision row, written and exported like an approval,
-with the same §7 values, and with no permit claim" (30yj §2). Its own
+row -- a denial is a decision row, written and exported like an approval,
+with the same §7 values, and with no permit claim. Its own
 `reason_code` is the new `CheckId.APPROVER_DECLINED`, never one of the
 engine's own checks' codes, and it names the earliest PROPOSED row via
 `resumes_audit_id`, the same link an approved resumption's `exec_intent`
-row already carries (30yk §3).
+row already carries.
 
-Four tests, 30yk §4:
+Four tests:
 1. One transaction -- a failure between the two writes leaves neither.
 2. Both callers (admin deny, link deny) each write exactly one such row.
 3. The vocabularies stay apart -- a human denial never carries an engine
    CheckId, and an engine denial never carries `APPROVER_DECLINED`.
 4. The row's digest equals the approvals row's `packet_digest`, independently
-   rebuilt from the export the way 30yj §1 requires -- never by calling
+   rebuilt from the export -- never by calling
    `onedoor.permit.approval_packet`, the producer this check exists to
    distrust.
 """
@@ -173,13 +173,13 @@ def _parse_stored_instant(value: str) -> datetime:
     `datetime.isoformat()` text (`onedoor.store.clock.to_iso`) -- parsed
     here with the standard library alone, never `onedoor.store.clock.
     from_iso`, so this checking side owns every step from stored bytes to
-    digest, per 30yj §1."""
+    digest, not the producer's own helper."""
     dt = datetime.fromisoformat(value)
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
 def _independent_packet_digest(conn: Connection, approval_id: int, decision_row_id: int) -> str:
-    """30yj §1's own rule: rebuilds the 11-member packet from already-recorded
+    """Rebuilds the 11-member packet from already-recorded
     facts -- the decision row, read through the real export (`export_rows`),
     and the approvals row's own stored fields -- and takes Section 6's digest
     over it with `check_approval_packet_v1`, the second, independent

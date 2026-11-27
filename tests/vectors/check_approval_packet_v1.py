@@ -5,9 +5,8 @@ bug the real `onedoor.permit.jcs`, `onedoor.permit.approval_packet` and
 `onedoor._vendor.canonical` all happen to share would still be caught.
 
 Every later round-trip test in this suite reuses this module rather than
-writing its own copy of the canonicalization (ruling 30yj Section 1): the
-checking side never calls the producer it exists to distrust, for this or
-any later check.
+writing its own copy of the canonicalization: the checking side never calls
+the producer it exists to distrust, for this or any later check.
 
 Usage as a script: python -I check_approval_packet_v1.py <vectors.json>
 (exit 0 = every vector's packet_digest, canonical_bytes and, where
@@ -80,9 +79,9 @@ def _render(value: object) -> str:
         return "[" + ",".join(_render(v) for v in value) + "]"
     if isinstance(value, dict):
         # RFC 8785 3.2.3: member names sorted by UTF-16 code unit. Comparing
-        # each key's UTF-16BE bytes lexicographically gives the same order,
-        # since every code unit is the same fixed width (2 bytes) in that
-        # encoding, including each half of a surrogate pair.
+        # each key's UTF-16 big-endian bytes lexicographically gives the same
+        # order, since every code unit is the same fixed width (2 bytes) in
+        # that encoding, including each half of a surrogate pair.
         keys = sorted(value, key=lambda k: k.encode("utf-16-be"))
         return "{" + ",".join(_escape_string(k) + ":" + _render(value[k]) for k in keys) + "}"
     raise TypeError(f"not a JCS-representable value: {type(value)!r}")

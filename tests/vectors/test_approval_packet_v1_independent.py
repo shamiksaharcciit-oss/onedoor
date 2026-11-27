@@ -2,8 +2,8 @@
 (imports nothing from `onedoor`, standard library only) -- against
 docs/approval-packet-v1.vectors.json, the committed, frozen pack. Every
 round-trip test that needs to rebuild and digest a packet without calling
-the producer (ruling 30yj Section 1) reuses this module; this file is
-what shows that module itself is correct, by reproducing all twelve
+the producer reuses this module; this file is what shows that module
+itself is correct, by reproducing all twelve
 vectors' `packet_digest` and `canonical_bytes`, and, where present, their
 `redacted_value_digest` and `decision`/`basis`.
 
