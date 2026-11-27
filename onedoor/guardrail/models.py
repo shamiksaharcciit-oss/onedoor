@@ -207,6 +207,14 @@ class CheckId(StrEnum):
     # (who can check whether the first attempt actually happened), not by
     # onedoor guessing either way.
     OUTCOME_UNKNOWN_HOLD = "outcome_unknown_hold"
+    # onedoor's own extension (0.13, approval-packet-v1.md Section 8): a
+    # person with authority over a proposed action declined it through an
+    # approval channel -- admin key, link, or library -- never the engine's
+    # own checks, which keep their own codes (budget, kill switch, a plan
+    # limit). Which channel declined it is on the approvals row this
+    # decision resolves (`approvals.decided_channel`), not on this row;
+    # which PROPOSED row it resolves is (`resumes_audit_id`).
+    APPROVER_DECLINED = "approver_declined"
 
 
 class ApprovalState(StrEnum):

@@ -66,8 +66,10 @@ def canonical_row_record(row: sqlite3.Row | Mapping[str, object]) -> dict[str, o
     breaking "the decision_digest of every existing row is unchanged" for every
     row ever written. Omitting it when `None` makes an old row's digest and a
     new, ordinary (non-resumption) row's digest identical to what they would be
-    without the column at all; a genuine resumption sets a real value, which IS
-    included, covering the new field like any other.
+    without the column at all; a row that actually resolves a PROPOSED row --
+    a genuine resumption, or (0.13) a human's approval-channel decline --
+    sets a real value, which IS included, covering the new field like any
+    other.
 
     `decide_principal` (migration `0029`) is the same exception, for the same
     reason: a row sealed before this column existed must not change digest the

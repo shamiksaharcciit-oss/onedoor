@@ -170,7 +170,8 @@ Measured coverage of this deterministic layer, and the residue it still cannot s
 `dry_run` · `budget_exhausted` · `rate_exhausted` · `cost_unknown` · `kill_switch` ·
 `observe` · `effect_floor` · `malformed` · `expired` · `external_authorization` ·
 `present_bound` · `resume_request_mismatch` · `untrusted_input` · `sequence_rule` ·
-`sequence_no_session` · `plan_ref` · `approval_expired` · `outcome_unknown_hold`
+`sequence_no_session` · `plan_ref` · `approval_expired` · `outcome_unknown_hold` ·
+`approver_declined`
 
 `external_authorization` (AADP -03 §8.1) is the reason on a `denied` or
 `proposed` verdict produced by a mandate-layer authority's DENY or PENDING, for any
@@ -296,3 +297,13 @@ that already names an `exec_intent` whose outcome is unknown — no matching
 decided afresh and never re-executed automatically: a naive retry after a
 timeout could otherwise carry out the same action a second time while the
 first attempt's own fate is still unresolved.
+
+`approver_declined` (onedoor 0.13, onedoor's own extension) is the reason on
+a `denied` verdict written when a person with authority over a proposed
+action declines it through an approval channel — an admin key, a signed
+link, or the library's own vote interface. Never emitted by any of onedoor's
+own checks, which keep their own codes (`budget_exhausted`, `kill_switch`, a
+plan limit); `external_authorization` stays the mandate layer's alone. Which
+channel declined it is on the `approvals` row this decision resolves
+(`decided_channel`), not on this reason code; which `PROPOSED` row it
+resolves is on the decision row itself (`actions_audit.resumes_audit_id`).

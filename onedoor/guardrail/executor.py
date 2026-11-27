@@ -363,9 +363,12 @@ def resume_ratification(
 def deny_approval(
     approval_id: int, session_id: str, *, conn: Connection, now: datetime | None = None
 ) -> None:
+    """`approvals.deny()` now manages its own transaction (0.13: the
+    approvals-row update and the new decision row it writes commit
+    together) -- wrapping it in another `tx()` here would nest a second
+    `BEGIN IMMEDIATE`, which sqlite3 refuses."""
     when = now or now_utc()
-    with tx(conn):
-        approvals.deny(conn, approval_id, session_id, when)
+    approvals.deny(conn, approval_id, session_id, when)
 
 
 __all__ = [

@@ -30,11 +30,13 @@ from onedoor.guardrail.models import (
     CheckId,
     Decision,
     JsonValue,
+    PolicyDecision,
     Tier,
 )
 from onedoor.guardrail.policy import PolicyStore
 from onedoor.permit import approval_packet
 from onedoor.store.clock import from_iso, to_iso
+from onedoor.store.db import tx
 
 RESUME_DIGEST_KIND = "onedoor/resume-request-digest/1"
 
@@ -774,6 +776,22 @@ def deny(
     anything but a matching row existing. `renderer` stays the caller's to
     supply -- nothing here can derive which renderer, if any, drew a page
     for this decision; `None` (the default) omits it.
+
+    A denial is a decision row too (approval-packet-v1.md Section 2; 0.13):
+    once the `approvals` row flips to `denied`, this also writes one
+    `kind="decision"` row to `actions_audit`, `reason_code=CheckId.
+    APPROVER_DECLINED` (never one of the engine's own checks' codes),
+    carrying the same `packet_digest`/`packet_format`/`basis`/`renderer`
+    just written above and no permit claim, and naming the earliest
+    PROPOSED row via `resumes_audit_id` -- the same link an approved
+    resumption's own `exec_intent` row already carries. Like a
+    resumption, it mints its own fresh `request_id` (`uuid4()`) rather than
+    reusing the PROPOSED row's: `actions_audit` enforces one row per
+    `(request_id, kind)`, and the PROPOSED row already holds `kind=
+    "decision"` under the original one. Both writes commit
+    together, inside one explicit transaction: a failure writing the audit
+    row rolls the approvals-row UPDATE back too, so a denial is never half
+    recorded.
     """
     row = conn.execute(
         "SELECT mandate_authority, proposed_by, created_at, expires_at, request_json "
@@ -783,6 +801,8 @@ def deny(
     if row is None or row["mandate_authority"] != 2:
         _refuse_if_mandate_gated(conn, approval_id, session_id=session_id, now=now)
     resolved_digest = resolved_format = resolved_basis = None
+    request: ActionRequest | None = None
+    proposed_id: int | None = None
     if row is not None:
         request = loads_request(row["request_json"])
         resolved_digest, resolved_format, resolved_basis = _resolution_packet(
@@ -795,23 +815,49 @@ def deny(
             channel=channel,
             policy_store=policy_store or PolicyStore(),
         )
-    cur = conn.execute(
-        "UPDATE approvals SET state='denied', decided_at=?, decided_by_session=?, "
-        "decided_channel=?, packet_digest=?, packet_format=?, basis=?, renderer=? "
-        "WHERE id=? AND (state='pending' OR (state='ratified' AND mandate_authority=2))",
-        (
-            to_iso(now),
-            session_id,
-            channel,
-            resolved_digest,
-            resolved_format,
-            resolved_basis,
-            renderer,
-            approval_id,
-        ),
-    )
-    if cur.rowcount == 0:
-        raise ApprovalError(f"approval {approval_id} not pending")
+        proposed_id = proposed_audit_id(conn, approval_id)
+    with tx(conn):
+        cur = conn.execute(
+            "UPDATE approvals SET state='denied', decided_at=?, decided_by_session=?, "
+            "decided_channel=?, packet_digest=?, packet_format=?, basis=?, renderer=? "
+            "WHERE id=? AND (state='pending' OR (state='ratified' AND mandate_authority=2))",
+            (
+                to_iso(now),
+                session_id,
+                channel,
+                resolved_digest,
+                resolved_format,
+                resolved_basis,
+                renderer,
+                approval_id,
+            ),
+        )
+        if cur.rowcount == 0:
+            raise ApprovalError(f"approval {approval_id} not pending")
+        if request is not None and proposed_id is not None:
+            proposed_row = conn.execute(
+                "SELECT nominal_tier, effective_tier FROM actions_audit WHERE id=?",
+                (proposed_id,),
+            ).fetchone()
+            audit.append(
+                conn,
+                request.model_copy(update={"request_id": uuid4()}),
+                PolicyDecision(
+                    decision=Decision.DENIED,
+                    nominal_tier=Tier(int(proposed_row["nominal_tier"])),
+                    effective_tier=Tier(int(proposed_row["effective_tier"])),
+                    reason_code=CheckId.APPROVER_DECLINED,
+                    detail="declined through an approval channel",
+                ),
+                kind="decision",
+                now=now,
+                approval_id=approval_id,
+                resumes_audit_id=proposed_id,
+                packet_digest=resolved_digest,
+                packet_format=resolved_format,
+                basis=resolved_basis,
+                renderer=renderer,
+            )
 
 
 def proposed_audit_id(conn: sqlite3.Connection, approval_id: int) -> int | None:

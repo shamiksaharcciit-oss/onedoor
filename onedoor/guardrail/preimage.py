@@ -61,10 +61,11 @@ class of edit `approval_ref_status` guards against. Left dark when the trace col
 itself was added (migration `0019`) deliberately, because a version bump was not a
 call to make in that same change; this is that bump, made on its own.
 
-`/4` adds `resumes_audit_id` (migration `0025`): the audit id of the
-proposal a resumption's own row resumes is exactly the kind of fact this chain
-exists to protect once it is written -- an attacker rewriting which proposal a
-resumption claims to resume is the same class of edit as flipping a reason code.
+`/4` adds `resumes_audit_id` (migration `0025`): the audit id of the PROPOSED
+row a resumption's own row resolves, or (0.13) a plain deny's own new decision
+row resolves, is exactly the kind of fact this chain exists to protect once it
+is written -- an attacker rewriting which PROPOSED row a row claims to
+resolve is the same class of edit as flipping a reason code.
 
 `/5` adds `decide_principal` (migration `0029`): the keyed fingerprint of
 the decide key that received a permit is the evidence `/v1/report` trusts to
@@ -176,8 +177,8 @@ verdict's own reason code (see the design note for this version).
 FIELD_ORDER_V4: tuple[str, ...] = (*FIELD_ORDER_V3, "resumes_audit_id")
 """`/4` appends rather than inserts, same precedent as `/2` -> `/3`.
 
-`resumes_audit_id` is hashed because it is the fact a resumption's own row makes
-about itself -- which proposal it resumes (see the design note for this version).
+`resumes_audit_id` is hashed because it is the fact a row makes about itself
+-- which PROPOSED row it resolves (see the design note for this version).
 """
 
 FIELD_ORDER_V5: tuple[str, ...] = (*FIELD_ORDER_V4, "decide_principal")

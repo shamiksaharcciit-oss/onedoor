@@ -617,8 +617,9 @@ def _row_values(
             "opaque_class": opaque_class,
             "approval_ref_status": approval_ref_status,
             "evaluation_trace_json": evaluation_trace_json,
-            # The audit id of the proposal this row resumes, if this row is a
-            # resumption's own re-evaluation -- `None` for an ordinary decision
+            # The audit id of the PROPOSED row this row resolves -- a
+            # resumption's own re-evaluation, or (0.13) a human's
+            # approval-channel decline -- `None` for an ordinary decision
             # and for every row written before this column existed.
             "resumes_audit_id": resumes_audit_id,
             # The decide key that received this permit, as a keyed fingerprint
