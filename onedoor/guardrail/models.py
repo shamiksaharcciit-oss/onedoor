@@ -870,11 +870,15 @@ class PolicyDecision(BaseModel):
     reservation -- `None` unless `plan_ref` is set, or the matched action name
     declares no `amount_param` to add."""
     approvers: list[str] | None = None
-    """Every distinct identity that approved the proposal this decision
-    resumes, in the order recorded -- `None` on a decision that did not
-    resume an approval at all (a fresh propose, a denial, anything not a
-    Tier-3 resumption), never on one that did, even with only one approver
-    (then `[<that approver>]`)."""
+    """Every distinct identity that decided the proposal this decision
+    resumes, whichever way it went -- approved it (`cas_approve`) or denied
+    it (`deny`) -- in the order recorded. `None` on a decision that did not
+    resume an approval at all (a fresh propose, an engine refusal with no
+    approval in play), never on one that did, even with only one decider
+    (then `[<that identity>]`). Through the link route (`channel="link"`),
+    the identity recorded is the link's own addressee -- the holder of a
+    bearer link, not necessarily a signed-in person -- the same whichever
+    verdict the token names."""
     escalated_to: str | None = None
     """The backup approver escalation assigned to the proposal this
     decision resumes, if escalation ever fired for it -- `None` if it

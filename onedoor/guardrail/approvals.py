@@ -782,9 +782,11 @@ def deny(
     `kind="decision"` row to `actions_audit`, `reason_code=CheckId.
     APPROVER_DECLINED` (never one of the engine's own checks' codes),
     carrying the same `packet_digest`/`packet_format`/`basis`/`renderer`
-    just written above and no permit claim, and naming the earliest
-    PROPOSED row via `resumes_audit_id` -- the same link an approved
-    resumption's own `exec_intent` row already carries. Like a
+    just written above, `approvers=[session_id]` (the same identity, in the
+    same list shape, `cas_approve`'s own resumption gives an approval), and
+    no permit claim, and naming the earliest PROPOSED row via
+    `resumes_audit_id` -- the same link an approved resumption's own
+    `exec_intent` row already carries. Like a
     resumption, it mints its own fresh `request_id` (`uuid4()`) rather than
     reusing the PROPOSED row's: `actions_audit` enforces one row per
     `(request_id, kind)`, and the PROPOSED row already holds `kind=
@@ -848,6 +850,11 @@ def deny(
                     effective_tier=Tier(int(proposed_row["effective_tier"])),
                     reason_code=CheckId.APPROVER_DECLINED,
                     detail="declined through an approval channel",
+                    # The same identity `session_id` already is (`decided_by_session`
+                    # above), in the same list shape `cas_approve`'s own resumption
+                    # gives an approval -- `PolicyDecision.approvers` names whoever
+                    # decided, not only whoever approved.
+                    approvers=[session_id],
                 ),
                 kind="decision",
                 now=now,
