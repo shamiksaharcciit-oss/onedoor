@@ -21,30 +21,24 @@ Four tests, 30yk §4:
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import json
+from datetime import UTC, datetime
 from decimal import Decimal
 from sqlite3 import Connection
 
 import pytest
 
-from onedoor._vendor.canonical import canon_datetime, canon_decimal
+from onedoor.decision_digest import canonical_row_record
 from onedoor.export import export_rows
 from onedoor.guardrail import audit, killswitch, policy_loader
 from onedoor.guardrail.decision import decide_and_reserve
 from onedoor.guardrail.executor import EngineConfig, evaluate_and_execute
 from onedoor.guardrail.models import ActionResult, Bounds, CheckId, Decision, Policy, Tier
 from onedoor.guardrail.registry import ConnectorRegistry
-from onedoor.permit import jcs
-from onedoor.store.clock import from_iso
 from tests.conftest import FROZEN_NOW, make_request
+from tests.vectors import check_approval_packet_v1 as checker
 
 ACTION = "demo.deny_s7"
-
-_PACKET_DOMAIN_TAG = b"aadp:approval-packet:v1"
-"""Duplicated from `onedoor.permit.approval_packet.PACKET_DOMAIN_TAG` on
-purpose -- this file's own digest must never call that module."""
 
 
 def _policy(conn: Connection) -> None:
@@ -174,12 +168,25 @@ def test_human_and_engine_denials_never_share_a_reason_code(
 # --- 4. The row's digest, independently rebuilt from the export ---------------
 
 
+def _parse_stored_instant(value: str) -> datetime:
+    """`approvals.created_at`/`expires_at` are stored as plain
+    `datetime.isoformat()` text (`onedoor.store.clock.to_iso`) -- parsed
+    here with the standard library alone, never `onedoor.store.clock.
+    from_iso`, so this checking side owns every step from stored bytes to
+    digest, per 30yj §1."""
+    dt = datetime.fromisoformat(value)
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
 def _independent_packet_digest(conn: Connection, approval_id: int, decision_row_id: int) -> str:
     """30yj §1's own rule: rebuilds the 11-member packet from already-recorded
     facts -- the decision row, read through the real export (`export_rows`),
     and the approvals row's own stored fields -- and takes Section 6's digest
-    over it by hand (`jcs.canonical_bytes` + `hashlib.sha256`, the same
-    primitives the spec names, never `onedoor.permit.approval_packet`)."""
+    over it with `check_approval_packet_v1`, the second, independent
+    implementation (`tests/vectors/check_approval_packet_v1.py`, imports
+    nothing from `onedoor`) -- never `onedoor.permit.jcs` or
+    `onedoor.permit.approval_packet`, the producer this check exists to
+    distrust."""
     exported: dict[object, dict[str, object]] = {row["id"]: row for row in export_rows(conn)}
     decision = exported[decision_row_id]
     approval_row = conn.execute(
@@ -204,14 +211,16 @@ def _independent_packet_digest(conn: Connection, approval_id: int, decision_row_
         "rule": str(proposed["reason_code"]),
         "params": json.loads(str(decision["params_json"])),
         "proposed_by": approval_row["proposed_by"],
-        "cost_eur": canon_decimal(Decimal(str(request.get("cost_eur", "0")))),
-        "created_at": canon_datetime(from_iso(str(approval_row["created_at"]))),
-        "expires_at": canon_datetime(from_iso(str(approval_row["expires_at"]))),
+        "cost_eur": checker.canon_decimal(Decimal(str(request.get("cost_eur", "0")))),
+        "created_at": checker.canon_datetime(
+            _parse_stored_instant(str(approval_row["created_at"]))
+        ),
+        "expires_at": checker.canon_datetime(
+            _parse_stored_instant(str(approval_row["expires_at"]))
+        ),
         "policy_version": decision["policy_version"],
     }
-    body = _PACKET_DOMAIN_TAG + b"\x00" + jcs.canonical_bytes(packet)
-    digest = hashlib.sha256(body).digest()
-    return "sha-256=:" + base64.b64encode(digest).decode("ascii") + ":"
+    return checker.digest(checker.PACKET_DOMAIN_TAG, packet)
 
 
 def test_the_denial_rows_digest_matches_the_approvals_row_independently(
@@ -228,3 +237,39 @@ def test_the_denial_rows_digest_matches_the_approvals_row_independently(
 
     rebuilt = _independent_packet_digest(conn, aid, int(str(new_row["id"])))
     assert rebuilt == new_row["packet_digest"]
+
+
+# --- 5. The export line, not only the approvals row's `decided_channel` ------
+
+
+@pytest.mark.parametrize("channel", [None, "key", "link", "library"])
+def test_the_exported_decision_row_carries_basis_present_or_omitted_never_null(
+    conn: Connection, registry: ConnectorRegistry, config: EngineConfig, channel: str | None
+) -> None:
+    """Section 7: `basis` follows `channel` (`"stated_by_caller"` for
+    `"library"`, `"presented"` for `"key"`/`"link"`, omitted entirely --
+    never written as `null` -- for `None`) on the actual EXPORT LINE this
+    row produces, not only on the raw `approvals.decided_channel` column
+    commit 5's own tests already check. `packet_format`/`packet_digest`
+    are always present here: `deny()` always resolves a packet. No
+    `renderer` is given in this test, so it is always omitted too."""
+    from onedoor.guardrail import approvals
+
+    aid = _propose(conn, registry, config)
+    approvals.deny(conn, aid, "sess-1", FROZEN_NOW, channel=channel)
+    new_row = _decision_rows(conn, aid)[1]
+
+    raw_row = conn.execute(
+        "SELECT * FROM actions_audit WHERE id=?", (int(str(new_row["id"])),)
+    ).fetchone()
+    exported = canonical_row_record(dict(raw_row))
+
+    assert exported["packet_format"] == "onedoor-approval-packet/1"
+    assert exported["packet_digest"] == new_row["packet_digest"]
+    assert "renderer" not in exported, "omitted entirely, never written as null"
+
+    expected = checker.expected_basis(channel)
+    if expected is None:
+        assert "basis" not in exported, "no channel -- omitted entirely, never null"
+    else:
+        assert exported["basis"] == expected
