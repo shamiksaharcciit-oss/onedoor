@@ -7,6 +7,26 @@ not in this repository.
 
 ## 0.13.0 — Unreleased
 
+### Fixed — `Policy.sensitive_params` now reaches the approval packet it is meant to redact
+
+A policy's `sensitive_params` (dotted paths marking params to redact from the approval
+packet, approval-packet-v1.md Section 2/3) was never written by `policy_loader.upsert`
+nor read back by the snapshot that loads a policy for a live decision: a policy loaded
+the real way, through `PolicyStore.get`, always got `sensitive_params=[]` regardless of
+what was upserted, so the redaction it is supposed to trigger never fired. The field and
+this fix land inside this same unreleased cycle; no released version ever carried it.
+
+`policies` gains `sensitive_params_json`, wired into `upsert` and the snapshot read the
+same way every other list-valued `Policy` field already is. `upsert` now refuses outright,
+by name, on a connection that has not run this migration -- never a silent fallback that
+writes a policy one column short of what its own `INSERT` names.
+
+Operational note: after upgrading, every policy's `policy_version` changes once, with no
+policy's own content changed, because `policies` gained a column and `policy_version` is a
+hash over the whole table's live content -- the same way editing any single policy's
+content already moves it for every decision made from that point on. An alert on
+`policy_version` changes will fire once, for this reason, on upgrade.
+
 ### Added — the resume key (`thread_id`/`tool_call_id`) reaches `/v1/decide` over HTTP
 
 `decide_and_reserve`'s own `thread_id`/`tool_call_id` keyword arguments (onedoor 0.12)

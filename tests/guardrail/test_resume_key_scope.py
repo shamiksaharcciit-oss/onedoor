@@ -391,8 +391,17 @@ def _legacy_0_11_1_store(
         "CREATE TABLE IF NOT EXISTS schema_migrations "
         "(version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)"
     )
+    # Only 0051-0053 themselves are deferred -- the docstring's own claim is
+    # about those three, not "everything from 0051 on": migrating first
+    # here means every OTHER migration (0058 included) must already have
+    # run before _seed_test_policies below, the same as a real upgrade --
+    # upsert() now refuses outright on a connection missing a column it
+    # needs, never silently dropping a field, so seeding ahead of a
+    # migration it depends on is not a legacy shape this helper means to
+    # hold, just an ordering accident of its own loop.
+    _DEFERRED = {"0051", "0052", "0053"}
     for migration_path in sorted(_MIGRATIONS_DIR.glob("*.sql")):
-        if migration_path.name >= "0051":
+        if migration_path.name[:4] in _DEFERRED:
             continue
         conn.executescript(migration_path.read_text(encoding="utf-8"))
         conn.execute(

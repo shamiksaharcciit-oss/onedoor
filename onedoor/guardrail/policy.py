@@ -63,6 +63,11 @@ def _row_to_policy(row: sqlite3.Row) -> Policy:
             if "untrusted_params_json" in row.keys() and row["untrusted_params_json"]
             else None
         ),
+        sensitive_params=(
+            json.loads(row["sensitive_params_json"])
+            if "sensitive_params_json" in row.keys() and row["sensitive_params_json"]
+            else []
+        ),
         sequence=(
             SequencePolicy.model_validate_json(row["sequence_json"])
             if "sequence_json" in row.keys() and row["sequence_json"]

@@ -141,17 +141,36 @@ def upsert_effect(conn: sqlite3.Connection, ep: EffectPolicy) -> None:
     record_snapshot(conn)
 
 
+def _require_sensitive_params_column(conn: sqlite3.Connection) -> None:
+    """Refuses outright, by name, rather than writing a policy whose
+    `sensitive_params` silently never reaches the column meant to carry it.
+    A connection that has not yet run migration 0058 has no such column at
+    all -- not a value to fall back on, a thing that is simply not there --
+    so continuing would mean building the INSERT's own parameter list one
+    column short of what it names, not degrading gracefully.
+    """
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(policies)")}
+    if "sensitive_params_json" not in columns:
+        raise RuntimeError(
+            "policies.sensitive_params_json is missing on this connection -- it has "
+            "not run migration 0058_policy_sensitive_params.sql yet. Run "
+            "onedoor.store.db.run_migrations(conn) (or Database(path).init()) before "
+            "calling upsert()."
+        )
+
+
 def upsert(conn: sqlite3.Connection, policy: Policy) -> None:
     validate_policy(policy)
+    _require_sensitive_params_column(conn)
     conn.execute(
         "INSERT INTO policies ("
         " action_type, tier, bounds_json, caps_json, effects_json, param_effects_json,"
         " dry_run, dry_run_until,"
         " compensating_command, cost_param, undo_window_seconds, requires_step_up,"
         " requires_external_authorization, present_bound, bound_permit_action_type,"
-        " untrusted_params_json, sequence_json, approval_json, approval_notify_json,"
-        " updated_at"
-        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+        " untrusted_params_json, sensitive_params_json, sequence_json, approval_json,"
+        " approval_notify_json, updated_at"
+        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
         "ON CONFLICT(action_type) DO UPDATE SET "
         " tier=excluded.tier, bounds_json=excluded.bounds_json, caps_json=excluded.caps_json,"
         " effects_json=excluded.effects_json, param_effects_json=excluded.param_effects_json,"
@@ -164,6 +183,7 @@ def upsert(conn: sqlite3.Connection, policy: Policy) -> None:
         " present_bound=excluded.present_bound,"
         " bound_permit_action_type=excluded.bound_permit_action_type,"
         " untrusted_params_json=excluded.untrusted_params_json,"
+        " sensitive_params_json=excluded.sensitive_params_json,"
         " sequence_json=excluded.sequence_json,"
         " approval_json=excluded.approval_json,"
         " approval_notify_json=excluded.approval_notify_json,"
@@ -185,6 +205,7 @@ def upsert(conn: sqlite3.Connection, policy: Policy) -> None:
             policy.present_bound,
             policy.bound_permit_action_type,
             policy.untrusted_params.model_dump_json() if policy.untrusted_params else None,
+            json.dumps(policy.sensitive_params),
             policy.sequence.model_dump_json() if policy.sequence else None,
             policy.approval.model_dump_json() if policy.approval else None,
             policy.approval_notify.model_dump_json() if policy.approval_notify else None,
