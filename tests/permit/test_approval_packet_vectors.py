@@ -63,11 +63,9 @@ def test_v01_plain() -> None:
 # --- V02: a sensitive param ---------------------------------------------------
 
 
-def test_v02_a_sensitive_param() -> None:
-    vector = _BY_ID["V02"]
+def _build_v02() -> dict:
     redacted = approval_packet.redact_param("ZX-99-887766")
-    assert redacted["digest"] == vector["redacted_value_digest"]
-    packet = approval_packet.build_packet(
+    return approval_packet.build_packet(
         approval_id=1002,
         action_type="kyc.verify",
         tier="confirm",
@@ -79,14 +77,20 @@ def test_v02_a_sensitive_param() -> None:
         expires_at=datetime(2026, 11, 20, 10, 20, 0, tzinfo=UTC),
         policy_version="b" * 64,
     )
-    _assert_matches(packet, "V02")
+
+
+def test_v02_a_sensitive_param() -> None:
+    vector = _BY_ID["V02"]
+    redacted = approval_packet.redact_param("ZX-99-887766")
+    assert redacted["digest"] == vector["redacted_value_digest"]
+    _assert_matches(_build_v02(), "V02")
 
 
 # --- V03: a non-integer number, authored as a number -------------------------
 
 
-def test_v03_a_non_integer_number_authored_as_a_number() -> None:
-    packet = approval_packet.build_packet(
+def _build_v03() -> dict:
+    return approval_packet.build_packet(
         approval_id=1003,
         action_type="payments.transfer",
         tier="confirm",
@@ -98,6 +102,10 @@ def test_v03_a_non_integer_number_authored_as_a_number() -> None:
         expires_at=datetime(2026, 11, 20, 10, 25, 0, tzinfo=UTC),
         policy_version="c" * 64,
     )
+
+
+def test_v03_a_non_integer_number_authored_as_a_number() -> None:
+    packet = _build_v03()
     assert packet["params"]["amount_eur"] == "1234.5"
     _assert_matches(packet, "V03")
 
@@ -105,8 +113,8 @@ def test_v03_a_non_integer_number_authored_as_a_number() -> None:
 # --- V04: non-ASCII text ------------------------------------------------------
 
 
-def test_v04_non_ascii_text() -> None:
-    packet = approval_packet.build_packet(
+def _build_v04() -> dict:
+    return approval_packet.build_packet(
         approval_id=1004,
         action_type="messages.send",
         tier="confirm",
@@ -118,15 +126,18 @@ def test_v04_non_ascii_text() -> None:
         expires_at=datetime(2026, 11, 20, 10, 45, 0, tzinfo=UTC),
         policy_version="d" * 64,
     )
-    _assert_matches(packet, "V04")
+
+
+def test_v04_non_ascii_text() -> None:
+    _assert_matches(_build_v04(), "V04")
 
 
 # --- V05: stated_by_caller (packet bytes only -- Section 7's decision values
 #          are commit 5's own, not this packet) ------------------------------
 
 
-def test_v05_stated_by_caller() -> None:
-    packet = approval_packet.build_packet(
+def _build_v05() -> dict:
+    return approval_packet.build_packet(
         approval_id=1005,
         action_type="payments.transfer",
         tier="confirm",
@@ -138,14 +149,17 @@ def test_v05_stated_by_caller() -> None:
         expires_at=datetime(2026, 11, 20, 11, 15, 0, tzinfo=UTC),
         policy_version="e" * 64,
     )
-    _assert_matches(packet, "V05")
+
+
+def test_v05_stated_by_caller() -> None:
+    _assert_matches(_build_v05(), "V05")
 
 
 # --- V06: an integer outside +/-(2**53 - 1) -----------------------------------
 
 
-def test_v06_an_integer_outside_the_double_precision_range() -> None:
-    packet = approval_packet.build_packet(
+def _build_v06() -> dict:
+    return approval_packet.build_packet(
         approval_id=1006,
         action_type="ledger.reconcile",
         tier="confirm",
@@ -157,6 +171,10 @@ def test_v06_an_integer_outside_the_double_precision_range() -> None:
         expires_at=datetime(2026, 11, 20, 12, 15, 0, tzinfo=UTC),
         policy_version="f" * 64,
     )
+
+
+def test_v06_an_integer_outside_the_double_precision_range() -> None:
+    packet = _build_v06()
     assert packet["params"]["ledger_balance_minor_units"] == 9007199254740993
     _assert_matches(packet, "V06")
 
@@ -164,11 +182,9 @@ def test_v06_an_integer_outside_the_double_precision_range() -> None:
 # --- V07: a nested sensitive path (a.b) ---------------------------------------
 
 
-def test_v07_a_nested_sensitive_path() -> None:
-    vector = _BY_ID["V07"]
+def _build_v07() -> dict:
     redacted = approval_packet.redact_param("FR-TAX-00219988")
-    assert redacted["digest"] == vector["redacted_value_digest"]
-    packet = approval_packet.build_packet(
+    return approval_packet.build_packet(
         approval_id=1007,
         action_type="invoicing.issue",
         tier="confirm",
@@ -183,17 +199,21 @@ def test_v07_a_nested_sensitive_path() -> None:
         expires_at=datetime(2026, 11, 20, 12, 45, 0, tzinfo=UTC),
         policy_version="1a" + "a" * 62,
     )
-    _assert_matches(packet, "V07")
+
+
+def test_v07_a_nested_sensitive_path() -> None:
+    vector = _BY_ID["V07"]
+    redacted = approval_packet.redact_param("FR-TAX-00219988")
+    assert redacted["digest"] == vector["redacted_value_digest"]
+    _assert_matches(_build_v07(), "V07")
 
 
 # --- V08: a sensitive decimal, authored as a number ---------------------------
 
 
-def test_v08_a_sensitive_decimal_authored_as_a_number() -> None:
-    vector = _BY_ID["V08"]
+def _build_v08() -> dict:
     redacted = approval_packet.redact_param(Decimal("925.10"))
-    assert redacted["digest"] == vector["redacted_value_digest"]
-    packet = approval_packet.build_packet(
+    return approval_packet.build_packet(
         approval_id=1008,
         action_type="kyc.verify",
         tier="confirm",
@@ -205,14 +225,20 @@ def test_v08_a_sensitive_decimal_authored_as_a_number() -> None:
         expires_at=datetime(2026, 11, 20, 13, 15, 0, tzinfo=UTC),
         policy_version="2b" + "b" * 62,
     )
-    _assert_matches(packet, "V08")
+
+
+def test_v08_a_sensitive_decimal_authored_as_a_number() -> None:
+    vector = _BY_ID["V08"]
+    redacted = approval_packet.redact_param(Decimal("925.10"))
+    assert redacted["digest"] == vector["redacted_value_digest"]
+    _assert_matches(_build_v08(), "V08")
 
 
 # --- V09: proposed_by null -----------------------------------------------------
 
 
-def test_v09_proposed_by_null() -> None:
-    packet = approval_packet.build_packet(
+def _build_v09() -> dict:
+    return approval_packet.build_packet(
         approval_id=1009,
         action_type="system.maintenance",
         tier="confirm",
@@ -224,7 +250,10 @@ def test_v09_proposed_by_null() -> None:
         expires_at=datetime(2026, 11, 20, 13, 45, 0, tzinfo=UTC),
         policy_version="3c" + "c" * 62,
     )
-    _assert_matches(packet, "V09")
+
+
+def test_v09_proposed_by_null() -> None:
+    _assert_matches(_build_v09(), "V09")
 
 
 # --- V10: a sensitive path that doesn't resolve -------------------------------
@@ -248,8 +277,8 @@ def test_v10_a_sensitive_path_that_does_not_resolve_is_byte_identical_to_v01() -
 # --- V11: a timestamp with fractional seconds ---------------------------------
 
 
-def test_v11_a_timestamp_with_fractional_seconds() -> None:
-    packet = approval_packet.build_packet(
+def _build_v11() -> dict:
+    return approval_packet.build_packet(
         approval_id=1011,
         action_type="payments.transfer",
         tier="confirm",
@@ -261,6 +290,10 @@ def test_v11_a_timestamp_with_fractional_seconds() -> None:
         expires_at=datetime(2026, 11, 20, 14, 15, 0, 123000, tzinfo=UTC),
         policy_version="4d" + "d" * 62,
     )
+
+
+def test_v11_a_timestamp_with_fractional_seconds() -> None:
+    packet = _build_v11()
     assert packet["created_at"] == "2026-11-20T14:00:00.5Z"
     assert packet["expires_at"] == "2026-11-20T14:15:00.123Z"
     _assert_matches(packet, "V11")
@@ -269,8 +302,8 @@ def test_v11_a_timestamp_with_fractional_seconds() -> None:
 # --- V12: the same decimal text as V03's, authored as a string ---------------
 
 
-def test_v12_a_string_that_looks_like_a_decimal_authored_as_a_string() -> None:
-    packet = approval_packet.build_packet(
+def _build_v12() -> dict:
+    return approval_packet.build_packet(
         approval_id=1012,
         action_type="payments.transfer",
         tier="confirm",
@@ -282,6 +315,10 @@ def test_v12_a_string_that_looks_like_a_decimal_authored_as_a_string() -> None:
         expires_at=datetime(2026, 11, 20, 10, 26, 0, tzinfo=UTC),
         policy_version="5e" + "e" * 62,
     )
+
+
+def test_v12_a_string_that_looks_like_a_decimal_authored_as_a_string() -> None:
+    packet = _build_v12()
     # Contrast V03: the exact same two characters, but authored as a JSON
     # string, never parsed and never run through canon_decimal.
     assert packet["params"]["amount_eur"] == "1234.50"
