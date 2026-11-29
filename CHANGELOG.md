@@ -47,6 +47,25 @@ unrelated proposal on every retry instead of finding the one it already made.
 semantics themselves are unchanged, the same ones `OneDoorMiddleware` has used since
 0.12.
 
+### Added — Teams approval notifications
+
+A policy whose `approval_notify.channel` is `teams` has onedoor itself post a plain-text
+message to the deployment's configured Teams webhook: the approval id, the action type,
+the cost (or "not stated", distinct from a request that declared a zero cost), who
+proposed it, when the approval expires, and the approve/deny links. Nothing else from the
+request -- never `request.params` -- reaches the message.
+
+The webhook URL is a secret and is kept out of every row, export and log line: it never
+appears in the `actions_audit` row, the `approvals` row, or an exported decision, and a
+failed POST's own log line names only "the Teams webhook", never the URL, since the
+underlying `urllib` exception text can otherwise echo it. A link-issuing failure is
+redacted by the shape of a link token (a long base64url run), not by a length cutoff.
+
+Each link a Teams message carries is a bearer credential: whoever has the link can approve
+or deny, with no further authentication. Enabling the webhook logs that disclosure once, at
+startup, and says the configured webhook must post to a 1:1 chat only, never a channel with
+more than one reader.
+
 ### Fixed — `/v1/decide`'s own body now parses numbers with full precision
 
 `/v1/decide`'s `body: DecideBody` parameter was bound by FastAPI/Pydantic's own
