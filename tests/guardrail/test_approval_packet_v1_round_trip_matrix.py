@@ -274,6 +274,10 @@ def _round_trip(
         policy_version=proposed_row["policy_version"],
     )
     expected_digest = checker.digest(checker.PACKET_DOMAIN_TAG, packet)
+    packet_text = checker.canonical_bytes(packet).decode("utf-8")
+    assert checker.classify_packet(packet_text, recorded_digest=expected_digest) is None, (
+        f"{vector.id}: the real producer's own packet trips one of the checker's refusal codes"
+    )
 
     assert approval_row["packet_digest"] == expected_digest, (
         f"{vector.id}: approvals row's packet_digest does not match the independently "

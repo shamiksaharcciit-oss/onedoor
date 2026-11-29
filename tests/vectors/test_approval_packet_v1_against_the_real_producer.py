@@ -51,3 +51,16 @@ def test_the_real_producer_matches_the_vector_independently(vector_id: str) -> N
     vector = _BY_ID[vector_id]
     assert checker.canonical_bytes(packet) == vector["canonical_bytes"].encode("utf-8")
     assert checker.digest(checker.PACKET_DOMAIN_TAG, packet) == vector["packet_digest"]
+
+
+@pytest.mark.parametrize("vector_id", sorted(_BUILDERS))
+def test_the_real_producer_never_trips_the_checkers_new_refusal_codes(vector_id: str) -> None:
+    """The refusal codes live only in the checker; onedoor's producer never
+    parses a packet from outside, so it is guarded by a test instead,
+    showing every packet it builds passes the checker's own form checks --
+    never digest-mismatch, malformed:<member>, unsupported-format, or
+    not-canonicalizable."""
+    packet = _BUILDERS[vector_id]()
+    vector = _BY_ID[vector_id]
+    text = checker.canonical_bytes(packet).decode("utf-8")
+    assert checker.classify_packet(text, recorded_digest=vector["packet_digest"]) is None

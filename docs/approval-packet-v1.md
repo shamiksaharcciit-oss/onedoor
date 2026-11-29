@@ -270,3 +270,19 @@ and `hashlib.sha256`, never typed in by hand. Each vector with a `params`
 decimal (V03, V08, V12) states beside the packet whether it was authored as
 a JSON number or a JSON string. `onetrace-verify` tests against these same
 files.
+
+The same file's `negative_vectors` carries ten packets a reader must refuse,
+apart from the twelve above, each as `packet_text` (raw JSON text, not a
+parsed object -- some of these cases only exist in text) and the exact code
+`check_approval_packet_v1.classify_packet` must return: one byte changed
+against its own recorded digest, `digest-mismatch` (N01, §6); `cost_eur`
+and `created_at` each authored as a JSON number where §§1/4 and §§1/5
+require a string, both `malformed:<member>` (N02, N03); a duplicate member
+name at depth, `malformed:duplicate-key` (N04, §6 — RFC 8785 requires
+I-JSON, RFC 7493 §2.3); a `packet_digest` in the wrong form — `sha256:` hex,
+unpadded base64, and 31 bytes — each `malformed:packet_digest` (N05-N07, §6);
+an unknown `format` value, `unsupported-format` (N08, §7 — a later format,
+not a broken packet); a `format` that is not a string at all,
+`malformed:packet_format` (N09, §7); and the key pair U+E000/U+1F600
+(30zzo) in `params`, which sorts one way by code point and the other way by
+UTF-16 code unit, `not-canonicalizable` (N10, §6).

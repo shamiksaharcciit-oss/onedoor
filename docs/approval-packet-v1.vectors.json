@@ -307,5 +307,87 @@
    "canonical_bytes": "{\"action_type\":\"payments.transfer\",\"approval_id\":1012,\"cost_eur\":\"1234.5\",\"created_at\":\"2026-11-20T10:11:00Z\",\"expires_at\":\"2026-11-20T10:26:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"amount_eur\":\"1234.50\",\"retry_count\":2},\"policy_version\":\"5eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"proposed_by\":\"agent-finance-5\",\"rule\":\"cap_value\",\"tier\":\"confirm\"}",
    "packet_digest": "sha-256=:/pQhbq4tFWdehVCTjJQ8p3+vOrK6sUt73bcm2CVu7ao=:"
   }
+ ],
+ "negative_vectors": [
+  {
+   "id": "N01",
+   "case": "a packet changed by one byte against its recorded digest",
+   "packet_text": "{\"action_type\":\"payments.transfer\",\"approval_id\":1001,\"cost_eur\":\"250\",\"created_at\":\"2026-11-20T10:00:00Z\",\"expires_at\":\"2026-11-20T10:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"autumn invoice settlement\",\"recipient\":\"acct-124\"},\"policy_version\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "recorded_digest": "sha-256=:WlKxX4hLZP1GvgYj9qN6sGKkg/rc8L/8uDRC45V0Bcg=:",
+   "expect_refusal": "digest-mismatch",
+   "section": "6"
+  },
+  {
+   "id": "N02",
+   "case": "cost_eur authored as a JSON number where the spec requires a string",
+   "packet_text": "{\"action_type\":\"payments.transfer\",\"approval_id\":1001,\"cost_eur\":250,\"created_at\":\"2026-11-20T10:00:00Z\",\"expires_at\":\"2026-11-20T10:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"autumn invoice settlement\",\"recipient\":\"acct-123\"},\"policy_version\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "recorded_digest": null,
+   "expect_refusal": "malformed:cost_eur",
+   "section": "1, 4"
+  },
+  {
+   "id": "N03",
+   "case": "created_at authored as a JSON number where the spec requires an RFC 3339 string",
+   "packet_text": "{\"action_type\":\"payments.transfer\",\"approval_id\":1001,\"cost_eur\":\"250\",\"created_at\":20261120100000,\"expires_at\":\"2026-11-20T10:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"autumn invoice settlement\",\"recipient\":\"acct-123\"},\"policy_version\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "recorded_digest": null,
+   "expect_refusal": "malformed:created_at",
+   "section": "1, 5"
+  },
+  {
+   "id": "N04",
+   "case": "a duplicate member name (params.recipient, twice) at depth",
+   "packet_text": "{\"action_type\":\"payments.transfer\",\"approval_id\":1001,\"cost_eur\":\"250\",\"created_at\":\"2026-11-20T10:00:00Z\",\"expires_at\":\"2026-11-20T10:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"autumn invoice settlement\",\"recipient\":\"acct-123\",\"recipient\":\"acct-999\"},\"policy_version\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "recorded_digest": null,
+   "expect_refusal": "malformed:duplicate-key",
+   "section": "6 (RFC 8785 requires I-JSON, RFC 7493 section 2.3)"
+  },
+  {
+   "id": "N05",
+   "case": "a digest in the wrong form: sha256: scheme with hex instead of sha-256=:BASE64:",
+   "packet_text": "{\"action_type\":\"payments.transfer\",\"approval_id\":1001,\"cost_eur\":\"250\",\"created_at\":\"2026-11-20T10:00:00Z\",\"expires_at\":\"2026-11-20T10:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"autumn invoice settlement\",\"recipient\":\"acct-123\"},\"policy_version\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "recorded_digest": "sha256:5a52b15f884b64fd46be0623f6a37ab062a483fadcf0bffcb83442e3957405c8",
+   "expect_refusal": "malformed:packet_digest",
+   "section": "6"
+  },
+  {
+   "id": "N06",
+   "case": "a digest in the wrong form: unpadded base64 (missing the trailing '=')",
+   "packet_text": "{\"action_type\":\"payments.transfer\",\"approval_id\":1001,\"cost_eur\":\"250\",\"created_at\":\"2026-11-20T10:00:00Z\",\"expires_at\":\"2026-11-20T10:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"autumn invoice settlement\",\"recipient\":\"acct-123\"},\"policy_version\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "recorded_digest": "sha-256=:WlKxX4hLZP1GvgYj9qN6sGKkg/rc8L/8uDRC45V0Bcg:",
+   "expect_refusal": "malformed:packet_digest",
+   "section": "6"
+  },
+  {
+   "id": "N07",
+   "case": "a digest in the wrong form: 31 bytes, one byte short",
+   "packet_text": "{\"action_type\":\"payments.transfer\",\"approval_id\":1001,\"cost_eur\":\"250\",\"created_at\":\"2026-11-20T10:00:00Z\",\"expires_at\":\"2026-11-20T10:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"note\":\"autumn invoice settlement\",\"recipient\":\"acct-123\"},\"policy_version\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "recorded_digest": "sha-256=:WlKxX4hLZP1GvgYj9qN6sGKkg/rc8L/8uDRC45V0BQ==:",
+   "expect_refusal": "malformed:packet_digest",
+   "section": "6"
+  },
+  {
+   "id": "N08",
+   "case": "an unknown packet_format -- a later format, not a broken packet",
+   "packet_text": "{\"action_type\":\"payments.transfer\",\"approval_id\":1001,\"cost_eur\":\"250\",\"created_at\":\"2026-11-20T10:00:00Z\",\"expires_at\":\"2026-11-20T10:15:00Z\",\"format\":\"onedoor-approval-packet/2\",\"params\":{\"note\":\"autumn invoice settlement\",\"recipient\":\"acct-123\"},\"policy_version\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "recorded_digest": null,
+   "expect_refusal": "unsupported-format",
+   "section": "7"
+  },
+  {
+   "id": "N09",
+   "case": "a packet_format that is not a string at all",
+   "packet_text": "{\"action_type\":\"payments.transfer\",\"approval_id\":1001,\"cost_eur\":\"250\",\"created_at\":\"2026-11-20T10:00:00Z\",\"expires_at\":\"2026-11-20T10:15:00Z\",\"format\":1,\"params\":{\"note\":\"autumn invoice settlement\",\"recipient\":\"acct-123\"},\"policy_version\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "recorded_digest": null,
+   "expect_refusal": "malformed:packet_format",
+   "section": "7"
+  },
+  {
+   "id": "N10",
+   "case": "a params key pair, \"\\ue000\" and \"\\U0001f600\", that sorts differently by code point than by UTF-16 code unit (30zzo)",
+   "packet_text": "{\"action_type\":\"payments.transfer\",\"approval_id\":1001,\"cost_eur\":\"250\",\"created_at\":\"2026-11-20T10:00:00Z\",\"expires_at\":\"2026-11-20T10:15:00Z\",\"format\":\"onedoor-approval-packet/1\",\"params\":{\"\":\"value-for-k1\",\"😀\":\"value-for-k2\"},\"policy_version\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"proposed_by\":\"agent-finance-1\",\"rule\":\"bounds\",\"tier\":\"confirm\"}",
+   "recorded_digest": null,
+   "expect_refusal": "not-canonicalizable",
+   "section": "6"
+  }
  ]
 }
