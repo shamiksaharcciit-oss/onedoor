@@ -182,6 +182,10 @@ deny), never as packet members:
   `"key"`/`"link"`, and omitted when `channel` itself is `None` -- a
   decision with no recorded channel asserts no basis rather than
   defaulting to `"presented"` (`approvals.py:462-481`; design note §6).
+  `"presented"` attests only that the approving decision came through a
+  channel that presents (`key`/`link`); it does not attest that the
+  packet's own content reached the approver's eyes, which nothing asserts
+  until something draws a page and names itself in `renderer`.
 - **`renderer`** — string, `"<name>/<version>"` (the same `name/version`
   shape as `format` itself, `SNAPSHOT_SCHEMA`, and `RESUME_DIGEST_KIND`),
   naming whatever actually drew the page the approver saw, e.g.

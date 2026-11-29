@@ -29,6 +29,14 @@ same way, on any later change to any policy's content, whatever that change is -
 migration's own column is not a special case. An alert on `policy_version` changes will
 fire once, for this reason, on upgrade.
 
+### Changed — `approval-packet-v1.md` section 7 states what `basis="presented"` does and does not attest
+
+`basis="presented"` has always meant only that the approving decision came through a
+presenting channel (`key`/`link`); it never attested that the packet's own content was
+shown to the approver. Section 7 now says so directly, since the packet's content being
+displayed is attested only once a renderer exists and names itself in `renderer`. No code
+change.
+
 ### Added — the resume key (`thread_id`/`tool_call_id`) reaches `/v1/decide` over HTTP
 
 `decide_and_reserve`'s own `thread_id`/`tool_call_id` keyword arguments (onedoor 0.12)
