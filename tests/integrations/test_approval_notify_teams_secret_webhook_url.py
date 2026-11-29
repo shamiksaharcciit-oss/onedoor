@@ -31,7 +31,7 @@ KEYS = {"k1": b"a-test-signing-key-at-least-32-bytes-long!!"}
 
 SECRET_WEBHOOK = (
     "https://teams.contoso.com/webhookb2/11111111-aaaa-bbbb-cccc-"
-    "222222222222@tenant/IncomingWebhook/zzq-teams-secret-token-93kd/44444444"
+    "222222222222@tenant/IncomingWebhook/zzq-teams-secret-token-k93d/44444444"
 )
 
 
