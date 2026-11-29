@@ -746,6 +746,24 @@ def tracked_files() -> list[Path]:
     return [ROOT / line for line in out.stdout.splitlines() if line]
 
 
+def untracked_files() -> list[Path]:
+    """Every file git itself would offer to add, minus everything
+    `.gitignore` already excludes (`--exclude-standard`) -- a new file
+    holds its own text from the moment it is written, not from the moment
+    it is staged, and a hit in one goes undetected by `tracked_files()`
+    alone until a later commit happens to scan it again. Never `.venv/`,
+    `__pycache__/`, `.pytest-tmp/`, or any other ignored path: scanning the
+    whole ignored half of the tree is not this check's job."""
+    out = subprocess.run(
+        ["git", "ls-files", "--others", "--exclude-standard"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return [ROOT / line for line in out.stdout.splitlines() if line]
+
+
 def _read_text(path: Path) -> str | None:
     try:
         return path.read_text(encoding="utf-8")
@@ -754,12 +772,13 @@ def _read_text(path: Path) -> str | None:
 
 
 def scan_tree() -> list[Hit]:
-    """Every tracked file, with no exception by path -- this module's own
-    source is scanned exactly like any other file now; its own regexes
-    are built from separately-declared fragments precisely so that this
-    reads zero regardless."""
+    """Every tracked file, plus every untracked-but-not-ignored one, with
+    no exception by path -- this module's own source is scanned exactly
+    like any other file now; its own regexes are built from
+    separately-declared fragments precisely so that this reads zero
+    regardless."""
     hits: list[Hit] = []
-    for path in tracked_files():
+    for path in tracked_files() + untracked_files():
         text = _read_text(path)
         if text is None:
             continue
@@ -837,9 +856,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m scripts.check_shipped_text",
         description=(
-            "Scan every tracked file, and the built wheel/sdist, for internal-process "
-            "text -- citation ids, numbered labels, role titles, and the project "
-            "owner's own name -- with no file exempted by path."
+            "Scan every tracked file, every untracked-but-not-ignored file, and the "
+            "built wheel/sdist, for internal-process text -- citation ids, numbered "
+            "labels, role titles, and the project owner's own name -- with no file "
+            "exempted by path."
         ),
     )
     parser.add_argument(
@@ -854,7 +874,8 @@ def main(argv: list[str] | None = None) -> int:
         hits.extend(build_and_scan_artifacts())
 
     print(
-        f"scanned: {len(tracked_files())} tracked file(s)"
+        f"scanned: {len(tracked_files())} tracked file(s), "
+        f"{len(untracked_files())} untracked (not ignored) file(s)"
         + (" + the built wheel/sdist" if not args.skip_build else "")
     )
     print(f"hit(s): {len(hits)}")
@@ -865,7 +886,7 @@ def main(argv: list[str] | None = None) -> int:
     if hits:
         print(f"CHECK FAILED: {len(hits)} hit(s) of internal-process text in the tree")
         return 1
-    print("CHECK OK: no internal-process text anywhere in the tracked tree")
+    print("CHECK OK: no internal-process text anywhere in the tree, tracked or not")
     return 0
 
 

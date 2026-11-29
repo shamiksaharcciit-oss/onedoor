@@ -726,3 +726,43 @@ def test_the_ships_tag_still_distinguishes_shipped_hits_from_the_rest() -> None:
     either way."""
     assert ships_path(UNSHIPPED_PATH) is False
     assert ships_path(SHIPPED_PATH) is True
+
+
+# --- untracked files: a gate-time gap, closed ------------------------------
+#
+# A brand new file holds its text before it is ever staged, but `git
+# ls-files` alone would not see it until then -- a real hit surfaced this
+# way once (a fake secret's shape happened to collide with the brief-id
+# pattern, undetected until the file was committed and scanned again). The
+# scan now also covers untracked, not-ignored files, so a planted hit is
+# caught before the first `git add`, not after.
+
+
+def test_an_untracked_not_ignored_file_holding_a_forbidden_shape_is_caught() -> None:
+    probe = ROOT / "_scratch_untracked_shipped_text_probe.py"
+    assert not probe.exists(), "a stray probe file from a previous run was left behind"
+    try:
+        probe.write_text(f"# {RULING_CITATION}\n", encoding="utf-8")
+        hits = scan_tree()
+    finally:
+        probe.unlink(missing_ok=True)
+    rel = probe.relative_to(ROOT).as_posix()
+    assert any(h.path == rel and h.category == "ruling_id" for h in hits), hits
+
+
+def test_an_untracked_but_gitignored_file_is_not_scanned() -> None:
+    """`.pytest-tmp/` is gitignored; `git ls-files --others --exclude-standard`
+    must still leave it out, the same way it already leaves out `.venv/`,
+    `__pycache__/`, and every other ignored path -- scanning every untracked
+    file with no exclusion at all would mean scanning the whole ignored
+    half of the tree too."""
+    probe_dir = ROOT / ".pytest-tmp"
+    probe_dir.mkdir(parents=True, exist_ok=True)
+    probe = probe_dir / "_scratch_gitignored_shipped_text_probe.py"
+    try:
+        probe.write_text(f"# {RULING_CITATION}\n", encoding="utf-8")
+        hits = scan_tree()
+    finally:
+        probe.unlink(missing_ok=True)
+    rel = probe.relative_to(ROOT).as_posix()
+    assert not any(h.path == rel for h in hits), hits
