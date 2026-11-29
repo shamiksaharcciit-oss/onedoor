@@ -21,13 +21,15 @@ same way every other list-valued `Policy` field already is. `upsert` now refuses
 by name, on a connection that has not run this migration -- never a silent fallback that
 writes a policy one column short of what its own `INSERT` names.
 
-Operational note: after upgrading, every policy's `policy_version` changes once, with no
-policy's own content changed, because `policies` gained a column and `policy_version` is a
-hash over the whole table's live content -- the same way editing any single policy's
-content already moves it for every decision made from that point on. It moves again, the
-same way, on any later change to any policy's content, whatever that change is -- this
-migration's own column is not a special case. An alert on `policy_version` changes will
-fire once, for this reason, on upgrade.
+Operational note: `policy_version` does not move at the migration itself -- `policies`
+gaining a column does not by itself recompute the hash. It moves once, at the first policy
+change made after the upgrade, with no policy's own content necessarily changed, because
+`policy_version` is a hash over the whole table's live content -- the same way editing any
+single policy's content already moves it for every decision made from that point on. It
+moves again, the same way, at each later change to any policy's content, whatever that
+change is -- this migration's own column is not a special case. An alert on `policy_version`
+changes will fire once, for this reason, at that first post-upgrade change, not at the
+upgrade itself.
 
 ### Changed — `approval-packet-v1.md` section 7 states what `basis="presented"` does and does not attest
 
