@@ -174,6 +174,12 @@ implementation does not reproduce that rule for surrogate pairs. A second
 implementation must refuse the same packets, not silently sort them by code
 point.
 
+`JCS` names RFC 8785 as this format's canonicalization, and RFC 8785 itself
+requires its input to already be I-JSON (RFC 7493) — whose section 2.3
+forbids a duplicate member name outright. A packet whose JSON holds a
+duplicate member name, at any depth, is refused; not a gap this format
+leaves open, but RFC 8785's own precondition, unmet.
+
 ## 7. What travels beside the digest, never inside the packet
 
 Four values, carried on the decision that resolves the approval (approve or
