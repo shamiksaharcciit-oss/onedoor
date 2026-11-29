@@ -46,11 +46,13 @@ they disagree, which is the sharpest open question this note raises:
   normalization, is *not* RFC 8785. It backs `resume_digest`,
   `mandate.core_digest`, receipts and the Merkle layer — an internal,
   audit-side convention.
-- `onedoor/permit/jcs.py` implements genuine restricted RFC 8785: sorts by
-  UTF-16 code unit per §3.2.3, forbids floats and non-BMP keys, and
-  domain-tags its output (`DOMAIN_TAG = b"aadp:action:v1"`) before hashing.
-  It backs the bound permit's own `action_digest` — the external,
-  AADP-interoperable convention.
+- `onedoor/permit/jcs.py` implements genuine restricted RFC 8785: it sorts by
+  code point and refuses every key outside the Basic Multilingual Plane, so
+  its bytes agree with RFC 8785's UTF-16-code-unit order (§3.2.3) wherever it
+  produces any at all. It also forbids floats, and domain-tags its output
+  (`DOMAIN_TAG = b"aadp:action:v1"`) before hashing. It backs the bound
+  permit's own `action_digest` — the external, AADP-interoperable
+  convention.
 
 This item's brief names RFC 8785 explicitly, which is `permit/jcs.py`, not
 `_vendor/canonical.py`. **Open question B:** does the packet digest need a

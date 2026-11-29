@@ -166,6 +166,14 @@ collide on a similar-shaped object — never `_vendor.canonical.digest_obj`
 (ACJ v2), which backs `resume_digest`, `mandate.core_digest` and receipts, an
 internal convention this format does not use.
 
+`JCS` sorts object keys by code point and refuses outright, rather than
+canonicalizing, any packet holding a key with a character outside the Basic
+Multilingual Plane: such a key would sort differently under RFC 8785's own
+UTF-16-code-unit rule (§3.2.3) than under code point order, and this
+implementation does not reproduce that rule for surrogate pairs. A second
+implementation must refuse the same packets, not silently sort them by code
+point.
+
 ## 7. What travels beside the digest, never inside the packet
 
 Four values, carried on the decision that resolves the approval (approve or
