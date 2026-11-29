@@ -24,8 +24,10 @@ writes a policy one column short of what its own `INSERT` names.
 Operational note: after upgrading, every policy's `policy_version` changes once, with no
 policy's own content changed, because `policies` gained a column and `policy_version` is a
 hash over the whole table's live content -- the same way editing any single policy's
-content already moves it for every decision made from that point on. An alert on
-`policy_version` changes will fire once, for this reason, on upgrade.
+content already moves it for every decision made from that point on. It moves again, the
+same way, on any later change to any policy's content, whatever that change is -- this
+migration's own column is not a special case. An alert on `policy_version` changes will
+fire once, for this reason, on upgrade.
 
 ### Added — the resume key (`thread_id`/`tool_call_id`) reaches `/v1/decide` over HTTP
 
