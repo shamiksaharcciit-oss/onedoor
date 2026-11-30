@@ -5,7 +5,41 @@ onedoor is the reference implementation of the AADP Internet-Draft
 [CONFORMANCE.md](CONFORMANCE.md). The ticket-by-ticket plan is kept privately,
 not in this repository.
 
-## 0.13.0 — Unreleased
+## 0.13.0 — 2026-11-30
+
+### Added — `onedoor-approval-packet/1`, the frozen packet format, and its Section 7 persistence through decide
+
+`onedoor/permit/approval_packet.py` builds and digests the frozen approval-packet-v1
+format (`build_packet`, `redact_param`, `packet_digest`) exactly as
+`docs/approval-packet-v1.md` specifies -- no database access, no `Policy` lookup, every
+input supplied by its own caller. It canonicalizes through the same restricted JCS
+(`onedoor.permit.jcs`) the rest of this codebase already uses.
+
+Four nullable values -- `packet_digest`, `packet_format`, `basis`, `renderer`
+(Section 7) -- now travel on both the `approvals` row and every `actions_audit`
+decision row, set only on the decision that resolves an approval, never on the
+`PROPOSED` row that precedes it. `cas_approve`/`deny` compute the real packet
+themselves at decide time, from the approval's own earliest `PROPOSED` row and its
+frozen params -- never from a live policy lookup, so a policy edited between propose
+and approve is never consulted. `basis` follows the approving channel
+(`"stated_by_caller"` for `library`, `"presented"` for `key`/`link`); a decision with
+no recorded channel now carries no basis at all, never a guessed `"presented"`.
+`renderer` stays caller-supplied, since nothing here can tell which renderer, if any,
+drew a page for this decision.
+
+A plain `deny()` now writes its own decision row too, not only the `approvals` row --
+previously a denial was invisible to anything reading `actions_audit` alone. It
+carries the same four Section 7 values, its own reason code
+(`CheckId.APPROVER_DECLINED`), and the same `approvers`/`approval_id` symmetry an
+approval's own resumption already has. Every decision row a resumption can write --
+not only the one for an approved outcome, but a later denial by budget, kill switch,
+or a plan limit too -- carries Section 7 the same way.
+
+A second, from-scratch implementation of the format
+(`tests/vectors/check_approval_packet_v1.py`, standard library only, no import from
+onedoor) checks every golden vector independently, so a shared bug in the one
+canonicalizer the producer and its own tests both used could not pass silently on
+both sides.
 
 ### Fixed — `Policy.sensitive_params` now reaches the approval packet it is meant to redact
 
@@ -67,6 +101,37 @@ Each link a Teams message carries is a bearer credential: whoever has the link c
 or deny, with no further authentication. Enabling the webhook logs that disclosure once, at
 startup, and says the configured webhook must post to a 1:1 chat only, never a channel with
 more than one reader.
+
+### Added — Python 3.12/3.13/3.14 trove classifiers
+
+`pyproject.toml` already declared `requires-python = ">=3.12"` with no upper bound; it
+now also carries the three installed, tested interpreters (3.12, 3.13, 3.14) as their
+own classifiers, verified by installing this working tree into a fresh venv per
+interpreter and reading the shipped `METADATA` back. No upper bound was added.
+
+### Added — the independent packet checker refuses a non-BMP object key, matching onedoor's own producer
+
+`onedoor.permit.jcs` already refuses, rather than canonicalizes, any object key
+containing a character outside the Basic Multilingual Plane (ord > 0xFFFF): such a key
+sorts one way by code point and a different way by UTF-16 code unit (RFC 8785's own
+order) -- the one case the two can disagree -- so it is refused outright rather than
+risk getting that order wrong. Both `action_digest` and the approval packet's own
+`packet_digest` go through this same guard, since both call the same
+`jcs.canonical_bytes`.
+
+The independent checker (`tests/vectors/check_approval_packet_v1.py`) now carries the
+identical refusal in its own canonicalizer, and gains a `classify_packet` function
+returning one of four refusal codes a reader can act on differently: `digest-mismatch`,
+`malformed:<member>` (including a duplicate member name, detected at parse time the way
+`permit/jws.py` already detects one in a different format), `unsupported-format`, and
+`not-canonicalizable`. Ten new negative vectors
+(`docs/approval-packet-v1.vectors.json`'s `negative_vectors`) exercise all four codes,
+including the non-BMP key pair (U+E000 against the surrogate-pair U+1F600) as its own
+case; a new regression test confirms every packet onedoor's real producer builds -- all
+twelve positive vectors and the round-trip matrix's own packets -- passes
+`classify_packet` with no refusal, so onedoor itself never drifts into a form the
+checker would flag. `action_digest`'s own refusal of the identical key pair is now
+pinned as a real test too.
 
 ### Fixed — `/v1/decide`'s own body now parses numbers with full precision
 
