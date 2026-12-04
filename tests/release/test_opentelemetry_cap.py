@@ -60,9 +60,9 @@ def _requires_by_extra(msg: email.message.Message) -> dict[str, dict[str, str]]:
 def test_every_extra_that_pulls_fastapi_bounds_opentelemetry_api(tmp_path: Path) -> None:
     """Reads the built wheel's own METADATA. An extra that declares `fastapi`
     but not a directly-declared, upper-bounded `opentelemetry-api` is exactly
-    how onedoor 0.13.0 shipped the fault core_30zzzzzzzp reproduced -- fastapi
-    supplies opentelemetry-api on its own, unbounded, the moment nothing here
-    says otherwise.
+    how onedoor 0.13.0 shipped the fault this file reproduces directly below
+    -- fastapi supplies opentelemetry-api on its own, unbounded, the moment
+    nothing here says otherwise.
     """
     sys.path.insert(0, str(REPO_ROOT / "tools"))
     from build_release import build as build_release  # noqa: PLC0415

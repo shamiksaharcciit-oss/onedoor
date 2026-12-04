@@ -5,6 +5,33 @@ onedoor is the reference implementation of the AADP Internet-Draft
 [CONFORMANCE.md](CONFORMANCE.md). The ticket-by-ticket plan is kept privately,
 not in this repository.
 
+## 0.13.1 — Unreleased
+
+### Fixed — a fresh `onedoor[service]`/`onedoor[studio]` install could answer 500 to every request
+
+`fastapi>=0.162` added `opentelemetry-api` as its own hard, unbounded dependency (a
+"native telemetry" feature this project never asked for and never configured).
+`opentelemetry-api` 1.46.0 renamed `opentelemetry._logs` to `opentelemetry.logs`;
+fastapi 0.162.7's own feature-detection for that module does not know about the
+rename, so it read telemetry as configured even though nothing had ever configured
+it, and crashed inside its own ASGI middleware on every single request --
+`/v1/health` included. A decision service installed with a plain
+`pip install "onedoor[service]"` answered nothing at all, to any request, the moment
+PyPI started serving the renamed `opentelemetry-api`.
+
+`[service]`, `[studio]`, and `[dev]` now declare `opentelemetry-api>=1.27,<1.46`
+directly -- the same tested range `[otel]` already uses -- rather than leaving the
+version to whatever fastapi happens to pull in that week.
+`tests/release/test_opentelemetry_cap.py` holds both ends: one test reads the built
+wheel's own metadata and fails if any extra that declares fastapi leaves
+opentelemetry-api undeclared or unbounded; the other installs the built wheel into a
+brand-new virtual environment, the same way a new user does, and asserts a real
+`/v1/health` and `/v1/decide` round trip.
+
+This was a hard failure, never a silent one: nothing was ever wrongly decided under
+it, because nothing was ever decided at all -- every affected request answered 500,
+not a wrong verdict.
+
 ## 0.13.0 — 2026-11-30
 
 ### Added — `onedoor-approval-packet/1`, the frozen packet format, and its Section 7 persistence through decide
