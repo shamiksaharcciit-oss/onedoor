@@ -55,7 +55,22 @@ signed = ["cryptography>=42,<48"]
 # "a real package is type-checked and exercised against, not just
 # assumed" reasoning the otel extra's own pin already applies. Set
 # above 0.54.0, the newest tested here.
-service = ["fastapi>=0.115,<0.163", "uvicorn>=0.34,<0.55"]
+#
+# opentelemetry-api's own upper bound: fastapi>=0.162 added it as FASTAPI'S
+# OWN hard, unbounded dependency (its "native telemetry" feature) -- not
+# something this project opted into. opentelemetry-api 1.46.0 renamed
+# opentelemetry._logs to opentelemetry.logs, which fastapi 0.162.7's own
+# feature-detection does not know about: `enabled()` then reads as
+# configured even though nothing ever configured anything, and the
+# broken path 500s on every single request, /v1/health included -- a
+# fresh `pip install "onedoor[service]"` was broken for every new user
+# from the moment PyPI started serving opentelemetry-api 1.46.0,
+# reproduced directly against a real fresh install. Capped to the same
+# range [otel] already uses, declared directly here rather than left to
+# whatever fastapi happens to pull in that week --
+# tests/release/test_opentelemetry_cap.py holds both the declaration and
+# a real fresh-install round trip to this.
+service = ["fastapi>=0.115,<0.163", "uvicorn>=0.34,<0.55", "opentelemetry-api>=1.27,<1.46"]
 # The Policy Studio's canvas. Its own extra rather than part of [service], because they
 # are separate PROCESSES on purpose: onedoor.service is the PDP, and an operator GUI
 # that changes the rules must not ride on the credential that answers decisions. Sharing
@@ -74,7 +89,10 @@ service = ["fastapi>=0.115,<0.163", "uvicorn>=0.34,<0.55"]
 # second implementation of a parser in a codebase whose whole doctrine is that there is
 # one parser. Approved as a reversal with its reason stated here rather than left
 # as a comment that quietly became wrong.
-studio = ["fastapi>=0.115,<0.163", "uvicorn>=0.34,<0.55", "python-multipart>=0.0.9"]
+# opentelemetry-api's upper bound here is the same fix, and the same reason,
+# as [service]'s own comment above -- the Studio is a FastAPI app too, and
+# pulls the same unbounded dependency from fastapi on its own.
+studio = ["fastapi>=0.115,<0.163", "uvicorn>=0.34,<0.55", "python-multipart>=0.0.9", "opentelemetry-api>=1.27,<1.46"]
 otel = ["opentelemetry-api>=1.27,<1.46"]
 # Everything under examples/ needs these. They are not runtime
 # dependencies of the engine -- onedoor governs LangGraph, it does not
@@ -101,6 +119,10 @@ litellm = ["litellm>=1.60"]
 # nobody touched the code. Bump it deliberately, as its own commit.
 dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "mypy>=1.14,<2", "ruff==0.16.4",
        "fastapi>=0.115,<0.163", "httpx>=0.27", "langchain>=1.0", "langgraph>=1.0",
+       # Same fix, same reason, as [service]'s own comment on this bound: [dev]
+       # also declares fastapi directly, so it also needs the cap declared
+       # directly rather than left to whatever fastapi happens to pull in.
+       "opentelemetry-api>=1.27,<1.46",
        # Declared here as well as in [studio] for the reason stated two entries down
        # about langchain-core: the upload tests exercise a multipart route, and a
        # dependency that reaches CI only because something else happens to pull it is a
