@@ -140,6 +140,17 @@ def test_the_document_marks_each_command_run_or_checked() -> None:
 # --- The exemptions, checked as far as they can be --------------------------------------
 
 
+IMPORT_NAME_OVERRIDES = {
+    "opentelemetry-api": "opentelemetry",
+}
+"""Distributions whose importable top-level module is not just their own name
+with dashes turned to underscores. opentelemetry-api is a namespace package:
+the distribution is `opentelemetry-api`, but what you import is
+`opentelemetry` -- there is no `opentelemetry_api` module to import, the
+naive transform notwithstanding.
+"""
+
+
 def test_the_studio_extra_exists_and_everything_it_names_imports() -> None:
     """What replaces executing `pip install -e ".[studio]"`.
 
@@ -154,7 +165,8 @@ def test_the_studio_extra_exists_and_everything_it_names_imports() -> None:
     import importlib
 
     for requirement in extras["studio"]:
-        module = re.split(r"[<>=!\[ ]", requirement)[0].replace("-", "_")
+        name = re.split(r"[<>=!\[ ]", requirement)[0]
+        module = IMPORT_NAME_OVERRIDES.get(name, name.replace("-", "_"))
         importlib.import_module(module)
 
 
