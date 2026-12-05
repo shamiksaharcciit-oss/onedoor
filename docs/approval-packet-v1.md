@@ -284,5 +284,5 @@ unpadded base64, and 31 bytes — each `malformed:packet_digest` (N05-N07, §6);
 an unknown `format` value, `unsupported-format` (N08, §7 — a later format,
 not a broken packet); a `format` that is not a string at all,
 `malformed:packet_format` (N09, §7); and the key pair U+E000/U+1F600
-(30zzo) in `params`, which sorts one way by code point and the other way by
+in `params`, which sorts one way by code point and the other way by
 UTF-16 code unit, `not-canonicalizable` (N10, §6).

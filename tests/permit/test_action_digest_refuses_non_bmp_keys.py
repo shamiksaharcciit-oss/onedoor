@@ -1,4 +1,4 @@
-"""The action digest side of 30zzl/30zzo's key pair, pinned as a real test
+"""The action digest side of the same key pair, pinned as a real test
 -- the packet side already has this as negative vector N10
 (docs/approval-packet-v1.vectors.json), checked against the independent
 checker's `not-canonicalizable`. `onedoor.permit.action.action_digest`

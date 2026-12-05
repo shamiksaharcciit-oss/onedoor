@@ -14,8 +14,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_the_provenance_line_names_a_tree_not_a_commit(tmp_path: Path) -> None:
-    """The line used to name an `od-0111` commit that would never reach
-    public history, and citing it was circular: this very file sits in the
+    """The line used to name a commit that would never reach public
+    history, and citing it was circular: this very file sits in the
     tree that commit would be made from. A tree id is checkable by anyone
     against whatever public commit ships it, and never has this problem."""
     cli.run(only=None, record=False, out_dir=tmp_path)
