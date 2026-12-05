@@ -1,0 +1,25 @@
+# The payouts.schedule live-override variant (site v3's "Create and test
+# a policy" section): the same action, against a policy that sets
+# `dry_run: false` on it, proposed then approved. Tier 3 needs no
+# compensating_command even with dry_run: false -- nothing auto-executes
+# at propose time, only the later approval does.
+
+cases:
+  - name: payouts_live_propose
+    method: POST
+    path: /v1/decide
+    key: decide
+    body: {action_type: payouts.schedule, params: {batch_id: b-1}, source: llm}
+    expect:
+      decision: proposed
+      reason: tier_confirm
+      effective_tier: 3
+
+  - name: payouts_live_approve
+    method: POST
+    path: /v1/approvals/1/approve
+    key: admin
+    expect:
+      decision: permitted
+      reason: passed
+      effective_tier: 1

@@ -1,0 +1,374 @@
+name: Site quickstart (matrix)
+
+# Runs the developer site's own quickstart, "check it works," and
+# create-and-test-a-policy commands for real, on all three OSes the site
+# documents. This is the executable form of what is live today at
+# onedoor/developers.html, oneproof-site main commit e1f09ccb2822d72168136cefb0f2363dbd50445b
+# (folded into the page's existing "1 - Quickstart" section rather than
+# published as separate top-level sections): if a line here stops working,
+# the page is wrong and this job is red.
+#
+# The install line is plain -- "onedoor[service,studio]", nothing else
+# pinned -- the same line the page itself now publishes, with the
+# opentelemetry-api<1.46 hold-back it carried from 5a7142c to e1f09ccb
+# gone: 0.13.1 itself now bounds opentelemetry-api. scripts/assert_resolved_versions.py
+# asserts the plain install actually resolves onedoor 0.13.1 and
+# opentelemetry-api under 1.46 -- not assumed from the fix alone.
+#
+# Triggered by workflow_dispatch, and also by push -- but only a push to
+# this one branch, site-quickstart-main, so the push that brings this
+# workflow here for the first time is itself a real run, proving the move
+# to main before main actually has it: workflow_dispatch cannot dispatch
+# a workflow that is not yet on the default branch, so a manual-only
+# trigger would need a second, separate mechanism just to prove this one
+# real run. THIS PUSH TRIGGER IS TEMPORARY, same as it was on
+# site-quickstart-ci: it comes out, replaced by a weekly schedule, in the
+# very next commit, once this run is green.
+#
+# All three jobs assert every answer through the same checker
+# (scripts/site_quickstart_check.py), reading the same case-table data
+# files, called the same way from bash and PowerShell -- not three
+# independently hand-written sets of curl assertions. That script does not
+# import onedoor.smoke: this workflow installs onedoor from PyPI as
+# released (0.13.1), which has no such module. Shared data, not shared code.
+#
+# Two fixes from the first real run (red on all three OSes):
+# - ubuntu/macos run bash with -e. `wait "$pid"` returning the bad policy's
+#   own expected non-zero exit code counted as the SCRIPT's own failure
+#   under -e and ended the step right there, before it ever reached the
+#   line that reads that same code back out -- so the step died silently
+#   on the exact run it was meant to pass. Captured as `code=0; wait "$pid"
+#   || code=$?` instead, the same way everywhere else in this workflow a
+#   command's failure is the expected, checked outcome rather than the
+#   script's own.
+# - The same run surfaced that bash here has no pipefail: a failing
+#   checker piped into `tee` would report success anyway (`tee` itself
+#   rarely fails), so three steps had never actually been able to fail on
+#   a real check mismatch. `set -o pipefail` added to each.
+# - The Windows runner ends a step's own child processes, Start-Process
+#   included, when that step's shell exits -- a background service from
+#   one step does not survive into a later one the way it does on
+#   Linux/macOS. "start service" and "check it works" are now one step.
+#
+# One more fix from the second real run (red on windows only; ubuntu and
+# macos went green, and windows's merged start+check step passed too, so
+# the first two fixes above held):
+# - "bad policy refuses, one fault" ran its native command in the
+#   foreground with `> file 2>&1`. GitHub's own default for this shell
+#   sets $ErrorActionPreference = 'Stop', and a native command's stderr
+#   merged this way is read back as a terminating NativeCommandError the
+#   instant anything is written to stderr -- which the refusal always
+#   does, since it's a traceback. Moved to Start-Process's own
+#   -RedirectStandardError (which this workflow's other Windows steps
+#   already use for a backgrounded service), kept on its own -Wait rather
+#   than a manual poll with a timeout: every manual-wait variant tried
+#   loses the process's ExitCode once streams are redirected this way, in
+#   Windows PowerShell 5.1 -- confirmed four separate ways.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [site-quickstart-main]
+
+permissions:
+  contents: read
+
+jobs:
+  quickstart-unix:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: venv + install
+        run: |
+          python3 -m venv .venv
+          source .venv/bin/activate
+          pip install "onedoor[service,studio]"
+          python3 scripts/assert_resolved_versions.py
+
+      - name: copy example policy
+        run: |
+          source .venv/bin/activate
+          python3 -c "from onedoor import templates; import shutil; shutil.copy(templates.PAYMENTS.policies_path, 'policies.yaml')"
+
+      - name: start service
+        timeout-minutes: 5
+        run: |
+          source .venv/bin/activate
+          export ONEDOOR_DECIDE_KEYS=dev ONEDOOR_ADMIN_KEYS=root ONEDOOR_DB=onedoor.db ONEDOOR_POLICIES=policies.yaml
+          nohup python3 -m uvicorn onedoor.service.app:create_app --factory --host 127.0.0.1 --port 8099 > service_start.log 2>&1 &
+          echo $! > service_pid.txt
+          python3 scripts/wait_for_http.py --url http://127.0.0.1:8099/v1/health --timeout 60 --log service_start.log
+
+      - name: check it works
+        timeout-minutes: 5
+        run: |
+          set -o pipefail
+          source .venv/bin/activate
+          python3 scripts/site_quickstart_check.py --url http://127.0.0.1:8099 --decide-key dev --admin-key root --cases scripts/site_quickstart_cases.yaml | tee check_it_works.log
+          kill "$(cat service_pid.txt)" || true
+
+      - name: bad policy refuses, one fault
+        timeout-minutes: 2
+        run: |
+          source .venv/bin/activate
+          cat > bad_policy.yaml <<'YAML'
+          policies:
+            - action_type: notes.create
+              tier: 2
+              dry_run: true
+              bounds:
+                required: [title]
+                strict_params: true
+          YAML
+          export ONEDOOR_DECIDE_KEYS=dev ONEDOOR_ADMIN_KEYS=root ONEDOOR_DB=onedoor_bad.db ONEDOOR_POLICIES=bad_policy.yaml
+          # No `timeout` command here: macOS's base install does not ship one.
+          # The service should refuse to start and exit on its own; poll its
+          # PID instead of blocking on a missing binary.
+          nohup python3 -m uvicorn onedoor.service.app:create_app --factory --host 127.0.0.1 --port 8101 > bad_policy_refusal.log 2>&1 &
+          pid=$!
+          waited=0
+          while kill -0 "$pid" 2>/dev/null; do
+            sleep 1
+            waited=$((waited + 1))
+            if [ "$waited" -ge 15 ]; then
+              kill "$pid" 2>/dev/null || true
+              echo "expected the service to refuse and exit within 15s; it is still running" >&2
+              exit 1
+            fi
+          done
+          code=0
+          wait "$pid" || code=$?
+          if [ "$code" -eq 0 ]; then
+            echo "expected a refusal (non-zero exit), service exited 0 instead" >&2
+            exit 1
+          fi
+          grep -q "no compensating_command" bad_policy_refusal.log
+
+      - name: fixed policy starts and runs
+        timeout-minutes: 5
+        run: |
+          set -o pipefail
+          source .venv/bin/activate
+          cat > custom_policy.yaml <<'YAML'
+          policies:
+            - action_type: notes.create
+              tier: 2
+              dry_run: true
+              compensating_command: notes.delete
+              bounds:
+                required: [title]
+                strict_params: true
+
+            - action_type: notes.delete
+              tier: 3
+              bounds:
+                required: [title]
+                strict_params: true
+          YAML
+          export ONEDOOR_DECIDE_KEYS=dev ONEDOOR_ADMIN_KEYS=root ONEDOOR_DB=onedoor_custom.db ONEDOOR_POLICIES=custom_policy.yaml
+          nohup python3 -m uvicorn onedoor.service.app:create_app --factory --host 127.0.0.1 --port 8102 > custom_policy_start.log 2>&1 &
+          echo $! > custom_pid.txt
+          python3 scripts/wait_for_http.py --url http://127.0.0.1:8102/v1/health --timeout 60 --log custom_policy_start.log
+          python3 scripts/site_quickstart_check.py --url http://127.0.0.1:8102 --decide-key dev --admin-key root --cases scripts/site_quickstart_custom_policy_cases.yaml | tee custom_policy_requests.log
+          kill "$(cat custom_pid.txt)" || true
+
+      - name: payouts.schedule live override
+        timeout-minutes: 5
+        run: |
+          set -o pipefail
+          source .venv/bin/activate
+          cat > policies_payouts_live.yaml <<'YAML'
+          policies:
+            - action_type: payouts.schedule
+              tier: 3
+              dry_run: false
+              bounds:
+                required: [batch_id]
+                strict_params: true
+          YAML
+          export ONEDOOR_DECIDE_KEYS=dev ONEDOOR_ADMIN_KEYS=root ONEDOOR_DB=onedoor_payouts_live.db ONEDOOR_POLICIES=policies_payouts_live.yaml
+          nohup python3 -m uvicorn onedoor.service.app:create_app --factory --host 127.0.0.1 --port 8103 > payouts_live_start.log 2>&1 &
+          echo $! > payouts_live_pid.txt
+          python3 scripts/wait_for_http.py --url http://127.0.0.1:8103/v1/health --timeout 60 --log payouts_live_start.log
+          python3 scripts/site_quickstart_check.py --url http://127.0.0.1:8103 --decide-key dev --admin-key root --cases scripts/site_quickstart_payouts_live_cases.yaml | tee payouts_live_requests.log
+          kill "$(cat payouts_live_pid.txt)" || true
+
+      - name: studio installs and starts
+        timeout-minutes: 5
+        run: |
+          source .venv/bin/activate
+          export ONEDOOR_DB=onedoor.db
+          nohup python3 -m onedoor.studio --db onedoor.db --studio-db studio.db > studio_start.log 2>&1 &
+          echo $! > studio_pid.txt
+          python3 scripts/wait_for_http.py --url http://127.0.0.1:8787/ --timeout 60 --log studio_start.log
+          code=$(curl -s -o /dev/null -w '%{http_code}' localhost:8787/)
+          kill "$(cat studio_pid.txt)" || true
+          test "$code" = "303"
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: site-quickstart-${{ matrix.os }}
+          path: |
+            *.log
+            *.yaml
+
+  quickstart-windows:
+    name: windows-latest
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: venv + install
+        run: |
+          py -3.12 -m venv .venv
+          .\.venv\Scripts\Activate.ps1
+          pip install "onedoor[service,studio]"
+          python scripts\assert_resolved_versions.py
+
+      - name: copy example policy
+        run: |
+          .\.venv\Scripts\Activate.ps1
+          python -c "from onedoor import templates; import shutil; shutil.copy(templates.PAYMENTS.policies_path, 'policies.yaml')"
+
+      - name: start service, check it works
+        timeout-minutes: 5
+        # Started, checked and stopped within this one step, on purpose: the
+        # Windows runner ends a step's own child processes (Start-Process
+        # included) when that step's shell exits, so a background process
+        # from an earlier step does not survive into a later one the way it
+        # does on Linux/macOS -- confirmed directly (run 1: "start service"
+        # passed, "check it works" then got connection-refused on every
+        # single request, because nothing was listening by the time that
+        # later step ran).
+        run: |
+          .\.venv\Scripts\Activate.ps1
+          $env:ONEDOOR_DECIDE_KEYS="dev"; $env:ONEDOOR_ADMIN_KEYS="root"; $env:ONEDOOR_DB="onedoor.db"; $env:ONEDOOR_POLICIES="policies.yaml"
+          $p = Start-Process -FilePath ".\.venv\Scripts\python.exe" -ArgumentList "-m uvicorn onedoor.service.app:create_app --factory --host 127.0.0.1 --port 8099" -RedirectStandardOutput "service_stdout.log" -RedirectStandardError "service_start.log" -PassThru -WindowStyle Hidden
+          $p.Id | Out-File -FilePath service_pid.txt -Encoding ascii
+          python scripts\wait_for_http.py --url http://127.0.0.1:8099/v1/health --timeout 60 --log service_start.log
+          python scripts\site_quickstart_check.py --url http://127.0.0.1:8099 --decide-key dev --admin-key root --cases scripts\site_quickstart_cases.yaml | Tee-Object -FilePath check_it_works.log
+          Stop-Process -Id (Get-Content service_pid.txt) -Force -ErrorAction SilentlyContinue
+
+      - name: bad policy refuses, one fault
+        timeout-minutes: 2
+        # GitHub's default for the "powershell" shell sets $ErrorActionPreference
+        # = 'Stop'. A foregrounded native command's stderr merged with `>
+        # file 2>&1` is read back as a terminating NativeCommandError the
+        # instant anything is written to stderr -- which the expected
+        # refusal always does, since it's a traceback -- ending the step
+        # before Select-String ever ran (run 2: red here on windows only).
+        # Start-Process's own -RedirectStandardError does not go through
+        # that same stream-merge path, so it is not affected; its own
+        # built-in -Wait is kept, rather than a manual Wait-Process or
+        # WaitForExit poll with a timeout, because every manual-wait
+        # variant tried loses the process's ExitCode in Windows PowerShell
+        # 5.1 once streams are redirected this way -- confirmed four
+        # separate ways (Wait-Process, .WaitForExit(), a HasExited poll
+        # loop, and a Start-Job wrapper) -- leaving Start-Process's own
+        # -Wait as the only one that reliably returns it. No 15s guard as a
+        # result: the service refuses in about two seconds in practice, and
+        # the step stays bounded by the job's own default timeout, the same
+        # backstop it had with no guard at all before this fix.
+        run: |
+          .\.venv\Scripts\Activate.ps1
+          @"
+          policies:
+            - action_type: notes.create
+              tier: 2
+              dry_run: true
+              bounds:
+                required: [title]
+                strict_params: true
+          "@ | Set-Content -Path bad_policy.yaml -Encoding utf8
+          $env:ONEDOOR_DECIDE_KEYS="dev"; $env:ONEDOOR_ADMIN_KEYS="root"; $env:ONEDOOR_DB="onedoor_bad.db"; $env:ONEDOOR_POLICIES="bad_policy.yaml"
+          $p = Start-Process -FilePath ".\.venv\Scripts\python.exe" -ArgumentList "-m uvicorn onedoor.service.app:create_app --factory --host 127.0.0.1 --port 8101" -RedirectStandardOutput "bad_policy_refusal_stdout.log" -RedirectStandardError "bad_policy_refusal.log" -PassThru -NoNewWindow -Wait
+          if ($p.ExitCode -eq 0) { Write-Error "expected a refusal (non-zero exit), service exited 0 instead"; exit 1 }
+          $match = Select-String -Path bad_policy_refusal.log -Pattern "no compensating_command"
+          if (-not $match) { Write-Error "expected refusal not found"; exit 1 }
+
+      - name: fixed policy starts and runs
+        timeout-minutes: 5
+        run: |
+          .\.venv\Scripts\Activate.ps1
+          @"
+          policies:
+            - action_type: notes.create
+              tier: 2
+              dry_run: true
+              compensating_command: notes.delete
+              bounds:
+                required: [title]
+                strict_params: true
+
+            - action_type: notes.delete
+              tier: 3
+              bounds:
+                required: [title]
+                strict_params: true
+          "@ | Set-Content -Path custom_policy.yaml -Encoding utf8
+          $env:ONEDOOR_DECIDE_KEYS="dev"; $env:ONEDOOR_ADMIN_KEYS="root"; $env:ONEDOOR_DB="onedoor_custom.db"; $env:ONEDOOR_POLICIES="custom_policy.yaml"
+          $p = Start-Process -FilePath ".\.venv\Scripts\python.exe" -ArgumentList "-m uvicorn onedoor.service.app:create_app --factory --host 127.0.0.1 --port 8102" -RedirectStandardOutput "custom_policy_stdout.log" -RedirectStandardError "custom_policy_start.log" -PassThru -WindowStyle Hidden
+          $p.Id | Out-File -FilePath custom_pid.txt -Encoding ascii
+          python scripts\wait_for_http.py --url http://127.0.0.1:8102/v1/health --timeout 60 --log custom_policy_start.log
+          python scripts\site_quickstart_check.py --url http://127.0.0.1:8102 --decide-key dev --admin-key root --cases scripts\site_quickstart_custom_policy_cases.yaml | Tee-Object -FilePath custom_policy_requests.log
+          Stop-Process -Id (Get-Content custom_pid.txt) -Force -ErrorAction SilentlyContinue
+
+      - name: payouts.schedule live override
+        timeout-minutes: 5
+        run: |
+          .\.venv\Scripts\Activate.ps1
+          @"
+          policies:
+            - action_type: payouts.schedule
+              tier: 3
+              dry_run: false
+              bounds:
+                required: [batch_id]
+                strict_params: true
+          "@ | Set-Content -Path policies_payouts_live.yaml -Encoding utf8
+          $env:ONEDOOR_DECIDE_KEYS="dev"; $env:ONEDOOR_ADMIN_KEYS="root"; $env:ONEDOOR_DB="onedoor_payouts_live.db"; $env:ONEDOOR_POLICIES="policies_payouts_live.yaml"
+          $p = Start-Process -FilePath ".\.venv\Scripts\python.exe" -ArgumentList "-m uvicorn onedoor.service.app:create_app --factory --host 127.0.0.1 --port 8103" -RedirectStandardOutput "payouts_live_stdout.log" -RedirectStandardError "payouts_live_start.log" -PassThru -WindowStyle Hidden
+          $p.Id | Out-File -FilePath payouts_live_pid.txt -Encoding ascii
+          python scripts\wait_for_http.py --url http://127.0.0.1:8103/v1/health --timeout 60 --log payouts_live_start.log
+          python scripts\site_quickstart_check.py --url http://127.0.0.1:8103 --decide-key dev --admin-key root --cases scripts\site_quickstart_payouts_live_cases.yaml | Tee-Object -FilePath payouts_live_requests.log
+          Stop-Process -Id (Get-Content payouts_live_pid.txt) -Force -ErrorAction SilentlyContinue
+
+      - name: studio installs and starts
+        timeout-minutes: 5
+        # Same single-step shape as the service steps above, for the same
+        # reason: started, checked and stopped within this one step, since
+        # the Windows runner would otherwise end a backgrounded process
+        # when the step that started it finishes.
+        run: |
+          .\.venv\Scripts\Activate.ps1
+          $env:ONEDOOR_DB="onedoor.db"
+          $p = Start-Process -FilePath ".\.venv\Scripts\python.exe" -ArgumentList "-m onedoor.studio --db onedoor.db --studio-db studio.db" -RedirectStandardOutput "studio_stdout.log" -RedirectStandardError "studio_start.log" -PassThru -WindowStyle Hidden
+          $p.Id | Out-File -FilePath studio_pid.txt -Encoding ascii
+          python scripts\wait_for_http.py --url http://127.0.0.1:8787/ --timeout 60 --log studio_start.log
+          $code = & curl.exe -s -o NUL -w "%{http_code}" http://127.0.0.1:8787/
+          Stop-Process -Id (Get-Content studio_pid.txt) -Force -ErrorAction SilentlyContinue
+          if ($code -ne "303") { Write-Error "expected HTTP 303, got $code"; exit 1 }
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: always()
+        with:
+          name: site-quickstart-windows-latest
+          path: |
+            *.log
+            *.yaml
