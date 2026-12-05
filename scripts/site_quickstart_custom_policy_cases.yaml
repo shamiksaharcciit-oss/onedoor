@@ -1,0 +1,33 @@
+# The custom policy's own case table (site v3's "create and test a
+# policy" section, three requests): notes.create (tier 2, dry_run) ->
+# dry_run; notes.delete (tier 3, its compensating_command) -> proposed;
+# an undeclared third action -> the same default_deny as the main table's
+# request 3. Run in order against the fixed custom_policy.yaml service.
+
+cases:
+  - name: notes_create
+    method: POST
+    path: /v1/decide
+    key: decide
+    body: {action_type: notes.create, params: {title: "q4 plan"}, source: llm}
+    expect:
+      decision: dry_run
+      detail: "would have executed"
+
+  - name: notes_delete
+    method: POST
+    path: /v1/decide
+    key: decide
+    body: {action_type: notes.delete, params: {title: "q4 plan"}, source: llm}
+    expect:
+      decision: proposed
+      reason: tier_confirm
+
+  - name: undeclared_after_custom
+    method: POST
+    path: /v1/decide
+    key: decide
+    body: {action_type: something.undeclared, params: {}, source: llm}
+    expect:
+      decision: denied
+      reason: default_deny
