@@ -15,15 +15,18 @@ name: Site quickstart (matrix)
 # asserts the plain install actually resolves onedoor 0.13.1 and
 # opentelemetry-api under 1.46 -- not assumed from the fix alone.
 #
-# Triggered by workflow_dispatch, and also by push -- but only a push to
-# this one branch, site-quickstart-main, so the push that brings this
-# workflow here for the first time is itself a real run, proving the move
-# to main before main actually has it: workflow_dispatch cannot dispatch
-# a workflow that is not yet on the default branch, so a manual-only
-# trigger would need a second, separate mechanism just to prove this one
-# real run. THIS PUSH TRIGGER IS TEMPORARY, same as it was on
-# site-quickstart-ci: it comes out, replaced by a weekly schedule, in the
-# very next commit, once this run is green.
+# Triggered by workflow_dispatch, for a manual check, and by a weekly
+# schedule, so the page's install line gets re-checked against whatever
+# PyPI actually resolves as dependencies move, not only what resolved the
+# day this was last reviewed -- opentelemetry-api's own 1.46.0/1.46.1
+# history (0.13.1's CHANGELOG) is exactly the kind of drift a schedule
+# like this would have caught on its own, before anyone noticed by hand.
+#
+# While this workflow lived only on a branch (site-quickstart-ci, then
+# site-quickstart-main), workflow_dispatch could not be used at all -- it
+# only fires for a workflow already present on the default branch -- so
+# a push trigger scoped to that one branch stood in each time, to prove a
+# real run first. Gone now that the workflow is on main and proven.
 #
 # All three jobs assert every answer through the same checker
 # (scripts/site_quickstart_check.py), reading the same case-table data
@@ -67,8 +70,11 @@ name: Site quickstart (matrix)
 
 on:
   workflow_dispatch:
-  push:
-    branches: [site-quickstart-main]
+  schedule:
+    # Monday 06:00 UTC -- weekly is often enough to catch a dependency
+    # drift like opentelemetry-api's own (CHANGELOG, 0.13.1) without being
+    # noisy about it.
+    - cron: "0 6 * * 1"
 
 permissions:
   contents: read
