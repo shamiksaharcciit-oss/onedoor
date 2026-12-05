@@ -98,6 +98,7 @@ jobs:
           python3 -c "from onedoor import templates; import shutil; shutil.copy(templates.PAYMENTS.policies_path, 'policies.yaml')"
 
       - name: start service
+        timeout-minutes: 5
         run: |
           source .venv/bin/activate
           export ONEDOOR_DECIDE_KEYS=dev ONEDOOR_ADMIN_KEYS=root ONEDOOR_DB=onedoor.db ONEDOOR_POLICIES=policies.yaml
@@ -106,6 +107,7 @@ jobs:
           python3 scripts/wait_for_http.py --url http://127.0.0.1:8099/v1/health --timeout 60 --log service_start.log
 
       - name: check it works
+        timeout-minutes: 5
         run: |
           set -o pipefail
           source .venv/bin/activate
@@ -113,6 +115,7 @@ jobs:
           kill "$(cat service_pid.txt)" || true
 
       - name: bad policy refuses, one fault
+        timeout-minutes: 2
         run: |
           source .venv/bin/activate
           cat > bad_policy.yaml <<'YAML'
@@ -149,6 +152,7 @@ jobs:
           grep -q "no compensating_command" bad_policy_refusal.log
 
       - name: fixed policy starts and runs
+        timeout-minutes: 5
         run: |
           set -o pipefail
           source .venv/bin/activate
@@ -176,6 +180,7 @@ jobs:
           kill "$(cat custom_pid.txt)" || true
 
       - name: payouts.schedule live override
+        timeout-minutes: 5
         run: |
           set -o pipefail
           source .venv/bin/activate
@@ -196,6 +201,7 @@ jobs:
           kill "$(cat payouts_live_pid.txt)" || true
 
       - name: studio installs and starts
+        timeout-minutes: 5
         run: |
           source .venv/bin/activate
           export ONEDOOR_DB=onedoor.db
@@ -239,6 +245,7 @@ jobs:
           python -c "from onedoor import templates; import shutil; shutil.copy(templates.PAYMENTS.policies_path, 'policies.yaml')"
 
       - name: start service, check it works
+        timeout-minutes: 5
         # Started, checked and stopped within this one step, on purpose: the
         # Windows runner ends a step's own child processes (Start-Process
         # included) when that step's shell exits, so a background process
@@ -257,6 +264,7 @@ jobs:
           Stop-Process -Id (Get-Content service_pid.txt) -Force -ErrorAction SilentlyContinue
 
       - name: bad policy refuses, one fault
+        timeout-minutes: 2
         # GitHub's default for the "powershell" shell sets $ErrorActionPreference
         # = 'Stop'. A foregrounded native command's stderr merged with `>
         # file 2>&1` is read back as a terminating NativeCommandError the
@@ -293,6 +301,7 @@ jobs:
           if (-not $match) { Write-Error "expected refusal not found"; exit 1 }
 
       - name: fixed policy starts and runs
+        timeout-minutes: 5
         run: |
           .\.venv\Scripts\Activate.ps1
           @"
@@ -319,6 +328,7 @@ jobs:
           Stop-Process -Id (Get-Content custom_pid.txt) -Force -ErrorAction SilentlyContinue
 
       - name: payouts.schedule live override
+        timeout-minutes: 5
         run: |
           .\.venv\Scripts\Activate.ps1
           @"
