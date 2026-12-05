@@ -29,6 +29,24 @@ name: Site quickstart (matrix)
 # independently hand-written sets of curl assertions. That script does not
 # import onedoor.smoke: this workflow installs onedoor from PyPI as
 # released (0.13.1), which has no such module. Shared data, not shared code.
+#
+# Two fixes from the first real run (red on all three OSes):
+# - ubuntu/macos run bash with -e. `wait "$pid"` returning the bad policy's
+#   own expected non-zero exit code counted as the SCRIPT's own failure
+#   under -e and ended the step right there, before it ever reached the
+#   line that reads that same code back out -- so the step died silently
+#   on the exact run it was meant to pass. Captured as `code=0; wait "$pid"
+#   || code=$?` instead, the same way everywhere else in this workflow a
+#   command's failure is the expected, checked outcome rather than the
+#   script's own.
+# - The same run surfaced that bash here has no pipefail: a failing
+#   checker piped into `tee` would report success anyway (`tee` itself
+#   rarely fails), so three steps had never actually been able to fail on
+#   a real check mismatch. `set -o pipefail` added to each.
+# - The Windows runner ends a step's own child processes, Start-Process
+#   included, when that step's shell exits -- a background service from
+#   one step does not survive into a later one the way it does on
+#   Linux/macOS. "start service" and "check it works" are now one step.
 
 on:
   workflow_dispatch:
@@ -74,6 +92,7 @@ jobs:
 
       - name: check it works
         run: |
+          set -o pipefail
           source .venv/bin/activate
           python3 scripts/site_quickstart_check.py --url http://127.0.0.1:8099 --decide-key dev --admin-key root --cases scripts/site_quickstart_cases.yaml | tee check_it_works.log
           kill "$(cat service_pid.txt)" || true
@@ -106,8 +125,8 @@ jobs:
               exit 1
             fi
           done
-          wait "$pid"
-          code=$?
+          code=0
+          wait "$pid" || code=$?
           if [ "$code" -eq 0 ]; then
             echo "expected a refusal (non-zero exit), service exited 0 instead" >&2
             exit 1
@@ -116,6 +135,7 @@ jobs:
 
       - name: fixed policy starts and runs
         run: |
+          set -o pipefail
           source .venv/bin/activate
           cat > custom_policy.yaml <<'YAML'
           policies:
@@ -142,6 +162,7 @@ jobs:
 
       - name: payouts.schedule live override
         run: |
+          set -o pipefail
           source .venv/bin/activate
           cat > policies_payouts_live.yaml <<'YAML'
           policies:
@@ -202,17 +223,21 @@ jobs:
           .\.venv\Scripts\Activate.ps1
           python -c "from onedoor import templates; import shutil; shutil.copy(templates.PAYMENTS.policies_path, 'policies.yaml')"
 
-      - name: start service
+      - name: start service, check it works
+        # Started, checked and stopped within this one step, on purpose: the
+        # Windows runner ends a step's own child processes (Start-Process
+        # included) when that step's shell exits, so a background process
+        # from an earlier step does not survive into a later one the way it
+        # does on Linux/macOS -- confirmed directly (run 1: "start service"
+        # passed, "check it works" then got connection-refused on every
+        # single request, because nothing was listening by the time that
+        # later step ran).
         run: |
           .\.venv\Scripts\Activate.ps1
           $env:ONEDOOR_DECIDE_KEYS="dev"; $env:ONEDOOR_ADMIN_KEYS="root"; $env:ONEDOOR_DB="onedoor.db"; $env:ONEDOOR_POLICIES="policies.yaml"
           $p = Start-Process -FilePath ".\.venv\Scripts\python.exe" -ArgumentList "-m uvicorn onedoor.service.app:create_app --factory --host 127.0.0.1 --port 8099" -RedirectStandardOutput "service_stdout.log" -RedirectStandardError "service_start.log" -PassThru -WindowStyle Hidden
           $p.Id | Out-File -FilePath service_pid.txt -Encoding ascii
           python scripts\wait_for_http.py --url http://127.0.0.1:8099/v1/health --timeout 60 --log service_start.log
-
-      - name: check it works
-        run: |
-          .\.venv\Scripts\Activate.ps1
           python scripts\site_quickstart_check.py --url http://127.0.0.1:8099 --decide-key dev --admin-key root --cases scripts\site_quickstart_cases.yaml | Tee-Object -FilePath check_it_works.log
           Stop-Process -Id (Get-Content service_pid.txt) -Force -ErrorAction SilentlyContinue
 
