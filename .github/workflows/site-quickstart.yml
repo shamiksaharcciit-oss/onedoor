@@ -347,6 +347,22 @@ jobs:
           python scripts\site_quickstart_check.py --url http://127.0.0.1:8103 --decide-key dev --admin-key root --cases scripts\site_quickstart_payouts_live_cases.yaml | Tee-Object -FilePath payouts_live_requests.log
           Stop-Process -Id (Get-Content payouts_live_pid.txt) -Force -ErrorAction SilentlyContinue
 
+      - name: studio installs and starts
+        timeout-minutes: 5
+        # Same single-step shape as the service steps above, for the same
+        # reason: started, checked and stopped within this one step, since
+        # the Windows runner would otherwise end a backgrounded process
+        # when the step that started it finishes.
+        run: |
+          .\.venv\Scripts\Activate.ps1
+          $env:ONEDOOR_DB="onedoor.db"
+          $p = Start-Process -FilePath ".\.venv\Scripts\python.exe" -ArgumentList "-m onedoor.studio --db onedoor.db --studio-db studio.db" -RedirectStandardOutput "studio_stdout.log" -RedirectStandardError "studio_start.log" -PassThru -WindowStyle Hidden
+          $p.Id | Out-File -FilePath studio_pid.txt -Encoding ascii
+          python scripts\wait_for_http.py --url http://127.0.0.1:8787/ --timeout 60 --log studio_start.log
+          $code = & curl.exe -s -o NUL -w "%{http_code}" http://127.0.0.1:8787/
+          Stop-Process -Id (Get-Content studio_pid.txt) -Force -ErrorAction SilentlyContinue
+          if ($code -ne "303") { Write-Error "expected HTTP 303, got $code"; exit 1 }
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
