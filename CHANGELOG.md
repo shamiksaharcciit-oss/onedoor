@@ -5,7 +5,7 @@ onedoor is the reference implementation of the AADP Internet-Draft
 [CONFORMANCE.md](CONFORMANCE.md). The ticket-by-ticket plan is kept privately,
 not in this repository.
 
-## 0.13.1 — Unreleased
+## 0.13.1 — 2026-12-05
 
 ### Fixed — a fresh `onedoor[service]`/`onedoor[studio]` install could answer 500 to every request
 
@@ -31,6 +31,10 @@ brand-new virtual environment, the same way a new user does, and asserts a real
 This was a hard failure, never a silent one: nothing was ever wrongly decided under
 it, because nothing was ever decided at all -- every affected request answered 500,
 not a wrong verdict.
+
+`opentelemetry-api` 1.46.1 avoids the crash -- it restored `get_logger()`'s own call
+signature -- but keeps the `opentelemetry._logs`-to-`opentelemetry.logs` rename that
+caused it, so 0.13.1 keeps the tested `<1.46` bound rather than taking 1.46.1 on trust.
 
 ## 0.13.0 — 2026-11-30
 
