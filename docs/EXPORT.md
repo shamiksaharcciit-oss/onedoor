@@ -87,9 +87,9 @@ stale.
 ## Join field (proposed, not ruled)
 
 `request_id` is the **candidate** join field for an external reader — including a
-future onetrace extension — to key on, **proposed and not yet ruled** (decision
-record D-2026-09-26 §4: no join key is ruled; the extension, when built, shows
-decisions standing alone until that ruling exists — corrected since). Recorded here as onedoor's own candidate, and as
+future onetrace extension — to key on, **proposed and not yet ruled** (no join key
+is ruled; the extension, when built, shows decisions standing alone until that
+ruling exists — corrected since). Recorded here as onedoor's own candidate, and as
 the value that is in fact identical wherever it appears on this side, not as a
 settled cross-system contract. It is the same value end to end on **this** side:
 
