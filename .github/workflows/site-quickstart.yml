@@ -47,6 +47,21 @@ name: Site quickstart (matrix)
 #   included, when that step's shell exits -- a background service from
 #   one step does not survive into a later one the way it does on
 #   Linux/macOS. "start service" and "check it works" are now one step.
+#
+# One more fix from the second real run (red on windows only; ubuntu and
+# macos went green, and windows's merged start+check step passed too, so
+# the first two fixes above held):
+# - "bad policy refuses, one fault" ran its native command in the
+#   foreground with `> file 2>&1`. GitHub's own default for this shell
+#   sets $ErrorActionPreference = 'Stop', and a native command's stderr
+#   merged this way is read back as a terminating NativeCommandError the
+#   instant anything is written to stderr -- which the refusal always
+#   does, since it's a traceback. Moved to Start-Process's own
+#   -RedirectStandardError (which this workflow's other Windows steps
+#   already use for a backgrounded service), kept on its own -Wait rather
+#   than a manual poll with a timeout: every manual-wait variant tried
+#   loses the process's ExitCode once streams are redirected this way, in
+#   Windows PowerShell 5.1 -- confirmed four separate ways.
 
 on:
   workflow_dispatch:
@@ -242,6 +257,24 @@ jobs:
           Stop-Process -Id (Get-Content service_pid.txt) -Force -ErrorAction SilentlyContinue
 
       - name: bad policy refuses, one fault
+        # GitHub's default for the "powershell" shell sets $ErrorActionPreference
+        # = 'Stop'. A foregrounded native command's stderr merged with `>
+        # file 2>&1` is read back as a terminating NativeCommandError the
+        # instant anything is written to stderr -- which the expected
+        # refusal always does, since it's a traceback -- ending the step
+        # before Select-String ever ran (run 2: red here on windows only).
+        # Start-Process's own -RedirectStandardError does not go through
+        # that same stream-merge path, so it is not affected; its own
+        # built-in -Wait is kept, rather than a manual Wait-Process or
+        # WaitForExit poll with a timeout, because every manual-wait
+        # variant tried loses the process's ExitCode in Windows PowerShell
+        # 5.1 once streams are redirected this way -- confirmed four
+        # separate ways (Wait-Process, .WaitForExit(), a HasExited poll
+        # loop, and a Start-Job wrapper) -- leaving Start-Process's own
+        # -Wait as the only one that reliably returns it. No 15s guard as a
+        # result: the service refuses in about two seconds in practice, and
+        # the step stays bounded by the job's own default timeout, the same
+        # backstop it had with no guard at all before this fix.
         run: |
           .\.venv\Scripts\Activate.ps1
           @"
@@ -254,7 +287,8 @@ jobs:
                 strict_params: true
           "@ | Set-Content -Path bad_policy.yaml -Encoding utf8
           $env:ONEDOOR_DECIDE_KEYS="dev"; $env:ONEDOOR_ADMIN_KEYS="root"; $env:ONEDOOR_DB="onedoor_bad.db"; $env:ONEDOOR_POLICIES="bad_policy.yaml"
-          & ".\.venv\Scripts\python.exe" -m uvicorn onedoor.service.app:create_app --factory --host 127.0.0.1 --port 8101 > bad_policy_refusal.log 2>&1
+          $p = Start-Process -FilePath ".\.venv\Scripts\python.exe" -ArgumentList "-m uvicorn onedoor.service.app:create_app --factory --host 127.0.0.1 --port 8101" -RedirectStandardOutput "bad_policy_refusal_stdout.log" -RedirectStandardError "bad_policy_refusal.log" -PassThru -NoNewWindow -Wait
+          if ($p.ExitCode -eq 0) { Write-Error "expected a refusal (non-zero exit), service exited 0 instead"; exit 1 }
           $match = Select-String -Path bad_policy_refusal.log -Pattern "no compensating_command"
           if (-not $match) { Write-Error "expected refusal not found"; exit 1 }
 
