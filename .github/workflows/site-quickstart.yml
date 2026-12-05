@@ -212,7 +212,7 @@ jobs:
           kill "$(cat studio_pid.txt)" || true
           test "$code" = "303"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always()
         with:
           name: site-quickstart-${{ matrix.os }}
@@ -363,7 +363,7 @@ jobs:
           Stop-Process -Id (Get-Content studio_pid.txt) -Force -ErrorAction SilentlyContinue
           if ($code -ne "303") { Write-Error "expected HTTP 303, got $code"; exit 1 }
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always()
         with:
           name: site-quickstart-windows-latest
