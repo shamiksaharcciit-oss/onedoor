@@ -377,6 +377,48 @@ def test_a_real_published_commit_is_allowed_only_in_its_own_named_file() -> None
     assert "commit_id" in _categories(SHIPPED_PATH, text)
 
 
+_WORKFLOW_PATH = ".github/workflows/fake.yml"
+FULL_ACTION_SHA = _join("1a2b3", "c4d5e", "6f7a8", "b9c0d", "1e2f3", "a4b5c", "6d7e8", "f9a0b")
+
+
+def test_a_full_sha_on_a_workflow_uses_line_is_allowed() -> None:
+    """GitHub's own recommended way to pin a third-party action -- allowed
+    by the line's own structure, not by this exact value."""
+    text = f"    - uses: actions/checkout@{FULL_ACTION_SHA} # v7.0.1\n"
+    assert "commit_id" not in _categories(_WORKFLOW_PATH, text)
+
+
+def test_an_abbreviated_sha_on_a_workflow_uses_line_is_still_caught() -> None:
+    """The convention this allowance matches always uses the full
+    40-character sha -- an abbreviated one on the identical line shape is
+    not that convention, and is still an ordinary hit."""
+    text = f"    - uses: actions/checkout@{FULL_ACTION_SHA[:12]} # v7.0.1\n"
+    assert "commit_id" in _categories(_WORKFLOW_PATH, text)
+
+
+def test_the_same_uses_line_outside_a_workflow_file_is_still_caught() -> None:
+    """Scoped to `.github/workflows/` only -- the identical line shape,
+    full sha included, is still a hit anywhere else, since nothing outside
+    that directory is a GitHub Actions workflow for the convention to
+    apply to."""
+    text = f"    - uses: actions/checkout@{FULL_ACTION_SHA} # v7.0.1\n"
+    assert "commit_id" in _categories(SHIPPED_PATH, text)
+    assert "commit_id" in _categories(UNSHIPPED_PATH, text)
+
+
+def test_a_full_sha_elsewhere_in_a_workflow_file_is_still_caught() -> None:
+    """The allowance is scoped to the `uses:` line's own captured span, not
+    to the file as a whole -- a full sha appearing anywhere else in the
+    same workflow file, even one that also has a real pin, is still an
+    ordinary hit."""
+    text = (
+        f"# fixed in {FULL_ACTION_SHA} already\n"
+        f"    - uses: actions/checkout@{FULL_ACTION_SHA} # v7.0.1\n"
+    )
+    hits = _categories(_WORKFLOW_PATH, text)
+    assert hits.count("commit_id") == 1
+
+
 def _real_head_onedoor_tree_id() -> str:
     """The same live read `scripts.check_shipped_text._head_onedoor_tree_id`
     does, and `tests/eval/test_results_tree_id.py` does independently of

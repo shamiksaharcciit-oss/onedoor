@@ -42,14 +42,19 @@ wheel.
 `ships()`/`ships_path()` answer that question and are used to tag each
 hit's own report line, but they do not decide pass or fail: `main()`
 fails on ANY hit in ANY tracked file, with no file exempted by path.
-Two kinds of exact, narrow, named-and-tested data allowance exist
-instead, for values that are legitimately shaped like a citation
-without being one -- a CSS length that happens to end in a unit
-suffix also used by this module's own citation shape; a handful of
-real, already-public commit ids a few tests name on purpose -- and
+Three kinds of narrow, named-and-tested allowance exist instead, for
+values that are legitimately shaped like a citation without being
+one. Two are by exact value -- a CSS length that happens to end in a
+unit suffix also used by this module's own citation shape; a handful
+of real, already-public commit ids a few tests name on purpose -- and
 both extend to cover this file's own necessary mention of that same
-data (its allowance tables have to hold the exact values they allow,
-which means holding them here too).
+data (their allowance tables have to hold the exact values they
+allow, which means holding them here too). The third is by
+STRUCTURE, not value: a GitHub Actions `uses: <owner>/<repo>@<sha>`
+pin, naming any full 40-character sha, inside a workflow file only --
+GitHub's own recommended pinning convention, which would otherwise
+need a fresh named exact-value entry every time a workflow adds or
+bumps a pinned action.
 
 Every regex below that must search for one of the forbidden words or
 phrases is built from separately-declared string fragments, joined
@@ -323,6 +328,22 @@ span sits entirely inside a real UUID is structurally not a citation --
 the id has no process meaning to stand for, so there is nothing to
 reword."""
 
+_WORKFLOW_DIR_PREFIX = ".github/workflows/"
+_ACTION_PIN_RE = re.compile(r"(?m)^[ \t]*-?[ \t]*uses:[ \t]*\S+@([0-9a-f]{40})\b", re.IGNORECASE)
+"""A GitHub Actions `uses: <owner>/<repo>@<sha>` pin -- GitHub's own
+documented, recommended way to pin a third-party action, not a citation
+of this repository's own history. Allowed by STRUCTURE, not by exact
+value (unlike every other allowance in this module): scoped to the
+capture group's own span, so a second, unrelated hex run on the same
+line is still caught; scoped to a FULL 40-character sha only, never a
+7-to-39-character abbreviation, matching the convention's own documented
+reason a short sha is never used this way (it is not collision-resistant
+and can be reassigned) -- an abbreviated sha on a `uses:` line is still
+an ordinary hit. Scoped to `.github/workflows/` only (see
+`_is_allowed_commit_id`): the identical pin shape in any other file is
+still a hit, since nothing elsewhere in this repository is a GitHub
+Actions workflow for this convention to apply to."""
+
 
 @dataclass(frozen=True)
 class Hit:
@@ -573,6 +594,12 @@ def _is_allowed_commit_id(
         return head_tree is not None and matched.lower() == head_tree
     if clean_path == _THIS_FILE_PATH and matched.lower() in _ALL_ALLOWED_COMMIT_IDS:
         return True
+    if (
+        clean_path.startswith(_WORKFLOW_DIR_PREFIX)
+        and len(matched) == 40
+        and any(m.span(1) == (start, end) for m in _ACTION_PIN_RE.finditer(text))
+    ):
+        return True  # a GitHub Actions `uses:` pin, not a commit id
     window = text[max(0, start - 16) : start]
     if _DIGEST_PREFIX_RE.search(window):
         return True  # a pinned dependency digest or checksum, not a commit id

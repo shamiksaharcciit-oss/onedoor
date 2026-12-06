@@ -13,7 +13,6 @@ Never prints a key, including in a failure line.
 
 import argparse
 import json
-import sys
 import urllib.error
 import urllib.request
 

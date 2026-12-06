@@ -3,17 +3,18 @@ name: Site quickstart (matrix)
 # Runs the developer site's own quickstart, "check it works," and
 # create-and-test-a-policy commands for real, on all three OSes the site
 # documents. This is the executable form of what is live today at
-# onedoor/developers.html, oneproof-site main commit e1f09ccb2822d72168136cefb0f2363dbd50445b
-# (folded into the page's existing "1 - Quickstart" section rather than
-# published as separate top-level sections): if a line here stops working,
-# the page is wrong and this job is red.
+# https://oneproof.dev/onedoor/developers.html -- the quickstart as
+# published (folded into the page's existing "1 - Quickstart" section
+# rather than published as separate top-level sections): if a line here
+# stops working, the page is wrong and this job is red.
 #
 # The install line is plain -- "onedoor[service,studio]", nothing else
 # pinned -- the same line the page itself now publishes, with the
-# opentelemetry-api<1.46 hold-back it carried from 5a7142c to e1f09ccb
-# gone: 0.13.1 itself now bounds opentelemetry-api. scripts/assert_resolved_versions.py
-# asserts the plain install actually resolves onedoor 0.13.1 and
-# opentelemetry-api under 1.46 -- not assumed from the fix alone.
+# opentelemetry-api<1.46 hold-back an earlier published revision of the
+# page carried now gone: 0.13.1 itself now bounds opentelemetry-api.
+# scripts/assert_resolved_versions.py asserts the plain install actually
+# resolves onedoor 0.13.1 and opentelemetry-api under 1.46 -- not assumed
+# from the fix alone.
 #
 # Triggered by workflow_dispatch, for a manual check, and by a weekly
 # schedule, so the page's install line gets re-checked against whatever
