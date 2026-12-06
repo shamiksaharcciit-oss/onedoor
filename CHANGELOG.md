@@ -58,6 +58,10 @@ a row carrying a euro sign, an accented letter, an emoji, and a non-BMP characte
 outside either, hashing to a literal expected digest computed independently of
 this module, not by calling it back.
 
+### Development
+
+`scripts/gate.py` gains an opt-in lock (`ONEDOOR_HEAVY_RUN_LOCK`) against two overlapping full gate runs on one machine; contributor tooling only, not part of the installed package.
+
 ## 0.13.1 — 2026-12-05
 
 ### Fixed — a fresh `onedoor[service]`/`onedoor[studio]` install could answer 500 to every request
