@@ -19,10 +19,12 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import threading
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from uuid import uuid4
 
+import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
@@ -41,6 +43,9 @@ from onedoor.permit.recipient import (
     MandateEvaluation,
     MandateVerdict,
     RecipientRequest,
+    ReservationNotOpenError,
+    ReservationOutcome,
+    StoredConsumption,
     complete_reservation,
     verify,
 )
@@ -243,7 +248,9 @@ def test_a_fresh_reservation_is_not_yet_a_completed_result() -> None:
     assert first.repeat is False
     iss, jti = fx.claims["iss"], fx.claims["jti"]
     assert store.get(iss, jti) is None, "nothing is completed until complete_reservation runs"
-    assert store.in_progress(iss, jti) is True
+    outcome, existing = store.try_reserve(iss, jti, fx.request.content_digest_header.strip())
+    assert outcome is ReservationOutcome.IN_PROGRESS
+    assert existing is None
 
 
 def test_a_repeated_presentation_with_the_same_content_digest_returns_the_stored_result() -> None:
@@ -338,6 +345,144 @@ def test_sabotage_completing_with_the_wrong_digest_masks_the_real_conflict() -> 
         "one, so the honest presentation itself now reads as the conflict -- "
         "proving complete_reservation's content_digest argument is load-bearing"
     )
+
+
+# --- 0.13.2: the try_reserve race fix --------------------------------------------
+
+
+def test_concurrent_presentations_of_one_permit_yield_exactly_one_fresh_verified() -> None:
+    """`try_reserve` must be atomic: of any number of truly concurrent
+    presentations of one permit, exactly one may ever receive a fresh
+    (non-repeat) VERIFIED. A `threading.Barrier` releases both threads at
+    the same instant to maximize the chance of exercising the race a
+    non-atomic implementation would have left open.
+
+    Before this fix, `InMemoryConsumeStore` has no `try_reserve` at all, so
+    this fails outright rather than passing by luck -- the actual race on
+    the OLD get/in_progress/mark_in_progress sequence was demonstrated
+    separately (two threads, one widened with a barrier placed inside the
+    old `in_progress` call, both returned a fresh VERIFIED) and is recorded
+    in the design note this fix implements, not re-demonstrated here.
+    """
+    fx = _build()
+    store = InMemoryConsumeStore()
+    barrier = threading.Barrier(2)
+    results: list[VerificationResult | None] = [None, None]
+
+    def run(index: int) -> None:
+        barrier.wait()
+        results[index] = _verify(fx, consume_store=store)
+
+    t1 = threading.Thread(target=run, args=(0,))
+    t2 = threading.Thread(target=run, args=(1,))
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+
+    fresh = [
+        r
+        for r in results
+        if r is not None and r.status is VerificationStatus.VERIFIED and not r.repeat
+    ]
+    assert len(fresh) == 1, f"expected exactly one fresh VERIFIED, got {len(fresh)}: {results}"
+
+
+class _LegacyStoreWithoutTryReserve:
+    """The pre-0.13.2 Protocol shape, fully working on its own terms, but
+    missing the one atomic primitive 0.13.2 requires. Proves `verify()`
+    refuses this store deliberately -- not because any individual call on
+    it fails, every one of them succeeds -- rather than by accident."""
+
+    def __init__(self) -> None:
+        self._store: dict[tuple[str, str], StoredConsumption] = {}
+        self._in_progress: set[tuple[str, str]] = set()
+
+    def get(self, iss: str, jti: str) -> StoredConsumption | None:
+        return self._store.get((iss, jti))
+
+    def put(self, iss: str, jti: str, consumption: StoredConsumption) -> None:
+        self._store[(iss, jti)] = consumption
+        self._in_progress.discard((iss, jti))
+
+    def in_progress(self, iss: str, jti: str) -> bool:
+        return (iss, jti) in self._in_progress
+
+    def mark_in_progress(self, iss: str, jti: str) -> None:
+        self._in_progress.add((iss, jti))
+
+
+def test_a_store_without_try_reserve_is_refused_not_raised() -> None:
+    """Change 1 of the 0.13.2 fix: a `ConsumeStore` that cannot reserve
+    atomically must never yield VERIFIED, and `verify()` must return a
+    could-not-check refusal rather than raise -- a caller with a broad
+    `except Exception:` around `verify()` must still see a non-VERIFIED
+    result, never an exception it might catch and mistakenly proceed past.
+
+    On today's code, this store's old methods all work fine, so `verify()`
+    runs the old sequence to completion and returns a fresh VERIFIED --
+    the opposite of what this asserts.
+    """
+    fx = _build()
+    result = _verify(fx, consume_store=_LegacyStoreWithoutTryReserve())
+    assert result.status is VerificationStatus.COULD_NOT_CHECK
+    assert result.dependency == "consume-store"
+    assert result.reason is None
+
+
+def test_a_won_reservation_never_completed_stays_in_progress_forever() -> None:
+    """Change 2: no expiry. A WON reservation that crashes before `put` must
+    answer every later `try_reserve` with IN_PROGRESS, never WON again and
+    never COMPLETED_REPEAT -- indefinitely. Today's code has no
+    `try_reserve` to call at all."""
+    store = InMemoryConsumeStore()
+    outcome, existing = store.try_reserve("iss-1", "jti-1", "digest-1")
+    assert outcome is ReservationOutcome.WON
+    assert existing is None
+    for _ in range(5):
+        outcome, existing = store.try_reserve("iss-1", "jti-1", "digest-1")
+        assert outcome is ReservationOutcome.IN_PROGRESS
+        assert existing is None
+
+
+def test_put_on_an_already_completed_key_is_refused() -> None:
+    """Change 3: `put` only ever completes an OPEN reservation. A second
+    `put` for the same (iss, jti) -- already completed -- must refuse, not
+    silently reseal over a sealed result. Today's `put` has no such guard
+    (and today's store has no `try_reserve` to open the reservation with)."""
+    store = InMemoryConsumeStore()
+    store.try_reserve("iss-1", "jti-1", "digest-1")
+    store.put(
+        "iss-1",
+        "jti-1",
+        StoredConsumption(
+            content_digest="digest-1", result=VerificationResult(status=VerificationStatus.VERIFIED)
+        ),
+    )
+    with pytest.raises(ReservationNotOpenError):
+        store.put(
+            "iss-1",
+            "jti-1",
+            StoredConsumption(
+                content_digest="digest-1",
+                result=VerificationResult(status=VerificationStatus.VERIFIED),
+            ),
+        )
+
+
+def test_put_on_a_never_reserved_key_is_also_refused() -> None:
+    """The same guard as above, for the other way `put` can be called
+    without an open reservation: one that was never opened at all."""
+    store = InMemoryConsumeStore()
+    with pytest.raises(ReservationNotOpenError):
+        store.put(
+            "iss-1",
+            "jti-1",
+            StoredConsumption(
+                content_digest="digest-1",
+                result=VerificationResult(status=VerificationStatus.VERIFIED),
+            ),
+        )
 
 
 # --- Step 1: malformed / chained -------------------------------------------------

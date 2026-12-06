@@ -183,18 +183,16 @@ def test_v12_semantically_equal_but_differently_serialised_body() -> None:
 
 
 class _BrokenConsumeStore:
-    """Every operation raises -- a store that is down, not merely empty."""
+    """Every operation raises -- a store that is down, not merely empty.
+    Carries `try_reserve` (0.13.2) so this exercises "the store raised
+    while reserving", distinct from `test_a_store_without_try_reserve_is_
+    refused_not_raised` in test_recipient.py, which exercises "the store
+    has no `try_reserve` at all"."""
 
-    def get(self, iss: str, jti: str) -> None:
+    def try_reserve(self, iss: str, jti: str, content_digest: str) -> None:
         raise RuntimeError("consume store unreachable")
 
     def put(self, iss: str, jti: str, consumption: object) -> None:
-        raise RuntimeError("consume store unreachable")
-
-    def in_progress(self, iss: str, jti: str) -> bool:
-        raise RuntimeError("consume store unreachable")
-
-    def mark_in_progress(self, iss: str, jti: str) -> None:
         raise RuntimeError("consume store unreachable")
 
 
