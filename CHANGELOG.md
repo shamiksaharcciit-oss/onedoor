@@ -5,6 +5,73 @@ onedoor is the reference implementation of the AADP Internet-Draft
 [CONFORMANCE.md](CONFORMANCE.md). The ticket-by-ticket plan is kept privately,
 not in this repository.
 
+## 0.13.2 — 2026-12-06
+
+### Security — `ConsumeStore` could let a bound permit's effect run twice under concurrent presentation
+
+**Affected:** every release from 0.8.0 (the first to ship
+`onedoor.permit.recipient.verify()`/`ConsumeStore`) through 0.13.1. **Exposed:**
+only recipients that can handle two presentations of the same permit at once --
+multiple threads, async tasks, or worker processes sharing one `ConsumeStore`. A
+recipient that only ever retries sequentially, or runs one at a time, was never
+affected. **Action:** upgrade; if you supply your own `ConsumeStore`, implement
+`try_reserve` first (see Migration below).
+
+`onedoor.permit.recipient.verify()`'s one-time-use guarantee (bound-permit profile
+§12) depended on three separate `ConsumeStore` calls -- `get`, `in_progress`,
+`mark_in_progress` -- with no lock spanning them. Two truly concurrent
+presentations of the same permit could each pass the `in_progress` check before
+either completed its own reservation, and both receive a fresh `VERIFIED` result.
+A recipient driving this would run the permit's effect twice, for a permit meant
+to authorize it once.
+
+`ConsumeStore` now exposes one atomic primitive, `try_reserve(iss, jti,
+content_digest)`, replacing that three-call sequence entirely; only its `WON`
+outcome may become a fresh `VERIFIED`. **This is a breaking change to the
+`ConsumeStore` Protocol:** a deployment supplying its own store (anything other
+than the bundled `InMemoryConsumeStore`) must implement `try_reserve` before
+upgrading. `verify()` refuses outright -- a `could-not-check` result, never a
+raised exception -- if the store does not, rather than silently fall back to the
+old, racy sequence.
+
+**Migration.** A database-backed store implements `try_reserve` as one
+statement: `INSERT INTO consume_store (iss, jti, content_digest, completed)
+VALUES (?, ?, ?, FALSE) ON CONFLICT (iss, jti) DO NOTHING`, against a table with
+`PRIMARY KEY (iss, jti)` -- the constraint itself is the atomic point, never
+application code. Zero rows affected means another caller already holds the
+reservation (or has already completed it); the existing row's own
+`completed`/`content_digest` columns say which. `put` now completes an OPEN
+reservation only (`UPDATE ... WHERE iss = ? AND jti = ? AND completed = FALSE`);
+zero rows affected is an error, not a silent no-op, since it means the key was
+already completed or never reserved at all. A reservation that is `WON` and
+never completed (the recipient crashes before calling `put`) stays open forever
+by design -- there is no expiry, since one would risk running the effect a
+second time for a permit whose first attempt actually succeeded but crashed
+before recording it. Every later presentation of that permit sees the
+retryable in-progress refusal for it instead of a fresh decision; an operator
+resolves a stuck reservation by hand, from outside onedoor, once they know
+(out of band) whether the effect actually ran.
+
+`onedoor.permit.recipient.InMemoryConsumeStore` (the reference implementation
+this package ships) implements `try_reserve` under a lock, closing the race
+within one process; it remains not durable and not shared across processes, as
+already documented.
+
+### Fixed — `canonical_row_json`'s `ensure_ascii` default is now written explicitly
+
+`onedoor.decision_digest.canonical_row_json` already serialized with
+`json.dumps`'s own default `ensure_ascii=True` -- this changes no behavior, only
+makes that choice visible in the source rather than riding along on a stdlib
+default a later edit here could silently flip. Verifiers that recompute
+decision digests depend on this exact serialization. Pinned with a vector test:
+a row carrying a euro sign, an accented letter, an emoji, and a non-BMP character
+outside either, hashing to a literal expected digest computed independently of
+this module, not by calling it back.
+
+### Development
+
+`scripts/gate.py` gains an opt-in lock (`ONEDOOR_HEAVY_RUN_LOCK`) against two overlapping full gate runs on one machine; contributor tooling only, not part of the installed package.
+
 ## 0.13.1 — 2026-12-05
 
 ### Fixed — a fresh `onedoor[service]`/`onedoor[studio]` install could answer 500 to every request

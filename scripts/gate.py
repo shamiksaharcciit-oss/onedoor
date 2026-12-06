@@ -44,8 +44,11 @@ import os
 import platform
 import re
 import subprocess
+import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -96,6 +99,62 @@ rule written into the pattern itself rather than left for a human to notice the 
 was zero. `lint`'s contract carries no count (`ruff check` prints a sentence on success,
 never a number), so it is unaffected — there is nothing here for the rule to bind to.
 """
+
+
+HEAVY_RUN_LOCK_ENV = "ONEDOOR_HEAVY_RUN_LOCK"
+"""Opt-in only. Unset (the default for anyone else running this gate): no
+locking at all -- nothing here changes for an ordinary clone. Set to a path
+on one person's own machine running several onedoor worktrees side by side,
+so a second full gate run refuses at the start instead of silently
+contending with the first one for CPU/IO, the way two overlapping `pytest`
+invocations against the same temp directory once did."""
+
+
+class _HeldElsewhere(Exception):
+    """Raised, never printed directly: `main` turns this into the refusal
+    message and a non-zero exit, never a traceback wearing the gate's name."""
+
+    def __init__(self, owner_line: str) -> None:
+        super().__init__(owner_line)
+        self.owner_line = owner_line
+
+
+class _HeavyRunLock:
+    """An atomic, named lock file: created exclusively (`"x"` mode, the same
+    guarantee as Windows `CreateNew` -- fails if the file already exists,
+    never check-then-write), carrying one line identifying who holds it, and
+    removed only by the run that created it."""
+
+    def __init__(self, path: Path, *, run: str) -> None:
+        self.path = path
+        self._pid_marker = f"pid={os.getpid()} "
+        self._line = (
+            f"gate.py {self._pid_marker}started={datetime.now(UTC).isoformat()} run={run}\n"
+        )
+
+    def acquire(self) -> None:
+        try:
+            with open(self.path, "x", encoding="utf-8") as f:
+                f.write(self._line)
+        except FileExistsError as exc:
+            try:
+                owner_line = self.path.read_text(encoding="utf-8").strip()
+            except OSError:
+                owner_line = "(lock file exists but could not be read)"
+            raise _HeldElsewhere(owner_line) from exc
+
+    def release(self) -> None:
+        """Only if this run is the one that acquired it -- matched by `pid=`,
+        the same convention the documented manual form uses."""
+        try:
+            held = self.path.read_text(encoding="utf-8")
+        except OSError:
+            return
+        if self._pid_marker in held:
+            try:
+                self.path.unlink()
+            except OSError:
+                pass
 
 
 def _environment(gate: Gate) -> list[tuple[str, str]]:
@@ -172,14 +231,31 @@ def main(argv: list[str] | None = None) -> int:
     if not args.all and args.gate is None:
         parser.error("name a gate, or pass --all")
 
-    selected = GATES if args.all else tuple(g for g in GATES if g.name == args.gate)
-    results = {gate.name: run(gate) for gate in selected}
+    lock_path_str = os.environ.get(HEAVY_RUN_LOCK_ENV)
+    lock = _HeavyRunLock(Path(lock_path_str), run=" ".join(sys.argv)) if lock_path_str else None
+    if lock is not None:
+        try:
+            lock.acquire()
+        except _HeldElsewhere as exc:
+            print(f"GATE REFUSED: {HEAVY_RUN_LOCK_ENV} is held:")
+            print(f"  {exc.owner_line}")
+            print("Another heavy run is in progress on this machine. Not starting.")
+            return 1
+        print(f"  heavy-run lock  acquired  {lock.path}")
 
-    if args.all:
-        print("\n=== summary")
-        for name, ok in results.items():
-            print(f"  {'PASS' if ok else 'FAIL'}  {name}")
-    return 0 if all(results.values()) else 1
+    try:
+        selected = GATES if args.all else tuple(g for g in GATES if g.name == args.gate)
+        results = {gate.name: run(gate) for gate in selected}
+
+        if args.all:
+            print("\n=== summary")
+            for name, ok in results.items():
+                print(f"  {'PASS' if ok else 'FAIL'}  {name}")
+        return 0 if all(results.values()) else 1
+    finally:
+        if lock is not None:
+            lock.release()
+            print(f"  heavy-run lock  released  {lock.path}")
 
 
 if __name__ == "__main__":  # pragma: no cover - the entry point

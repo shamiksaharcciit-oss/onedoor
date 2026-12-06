@@ -155,10 +155,17 @@ def canonical_row_record(row: sqlite3.Row | Mapping[str, object]) -> dict[str, o
 def canonical_row_json(record: Mapping[str, object]) -> bytes:
     """RFC-8785-adjacent, but only as far as this table's own values need:
     sorted keys, no floats (checked by `canonical_row_record` before this ever
-    runs), tight separators -- exactly what `python -m onedoor.export` writes
-    for one line.
+    runs), tight separators, non-ASCII escaped -- exactly what
+    `python -m onedoor.export` writes for one line.
+
+    `ensure_ascii=True` is written explicitly, not left to `json.dumps`'s own
+    default: onetrace 0.12 depends on this exact form, so the choice must
+    stay visible in the source rather than ride along on a stdlib default
+    that a future change here could silently flip.
     """
-    return json.dumps(dict(record), sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return json.dumps(
+        dict(record), sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    ).encode("utf-8")
 
 
 def decision_digest(row: sqlite3.Row | Mapping[str, object]) -> str:

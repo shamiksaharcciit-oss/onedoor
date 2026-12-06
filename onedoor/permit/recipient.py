@@ -11,9 +11,11 @@ fail-closed rule of §8.2, and the three-outcome record of §8.3.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import StrEnum
 from typing import Protocol
 
 from onedoor.permit import httpsig, jcs, jwk, jws
@@ -73,37 +75,135 @@ class StoredConsumption:
     time, same `content_digest`, to attach it for a future repeat to return."""
 
 
+class ReservationOutcome(StrEnum):
+    """What `ConsumeStore.try_reserve` decided, atomically, for one `(iss,
+    jti)` (0.13.2 security fix). Only `WON` may ever become a fresh
+    (non-repeat) `VERIFIED` result -- every other outcome is a repeat or a
+    refusal. See `ConsumeStore.try_reserve`'s own docstring for what each one
+    means and when it is returned."""
+
+    WON = "won"
+    COMPLETED_REPEAT = "completed-repeat"
+    IN_PROGRESS = "in-progress"
+    CONFLICT = "conflict"
+
+
+class ReservationNotOpenError(Exception):
+    """`ConsumeStore.put` was called for a key with no open reservation to
+    complete -- already completed, or never reserved by `try_reserve` at all.
+    The database form's equivalent is an `UPDATE ... WHERE completed = FALSE`
+    that affects zero rows (0.13.2 security fix, change 3)."""
+
+
 class ConsumeStore(Protocol):
     """Durable, atomic storage keyed by `(iss, jti)` (profile §12). A recipient
     that cannot keep one MUST NOT accept bound permits -- this package does not
-    supply a durable implementation; deployments provide their own."""
+    supply a durable implementation; deployments provide their own.
 
-    def get(self, iss: str, jti: str) -> StoredConsumption | None: ...
-    def put(self, iss: str, jti: str, consumption: StoredConsumption) -> None: ...
-    def in_progress(self, iss: str, jti: str) -> bool: ...
-    def mark_in_progress(self, iss: str, jti: str) -> None: ...
+    `try_reserve` is the one atomic entry point `verify()` uses to open a
+    reservation; `put` is the only way to complete one. Before 0.13.2 this
+    Protocol instead exposed `get`/`in_progress`/`mark_in_progress` as three
+    separate calls -- `verify()` could not make that sequence atomic by
+    itself (no lock spans three independent `ConsumeStore` calls), so two
+    truly concurrent presentations of one permit could both reserve it and
+    both receive a fresh `VERIFIED`. A store that does not implement
+    `try_reserve` is refused outright by `verify()` (a `could-not-check`
+    result, never raised -- see step 13) rather than silently run the old,
+    racy sequence.
+    """
+
+    def try_reserve(
+        self, iss: str, jti: str, content_digest: str
+    ) -> tuple[ReservationOutcome, StoredConsumption | None]:
+        """Atomically reserve `(iss, jti)` for this `content_digest`, or
+        report why it cannot be reserved fresh.
+
+        Exactly one caller, across any number of truly concurrent callers for
+        the same `(iss, jti)`, may ever receive `WON`; every other caller --
+        concurrent or later -- receives one of the other three outcomes. Only
+        `WON` may become a fresh (non-repeat) `VERIFIED` result.
+
+        - `WON`: no reservation existed; this call opened one. `existing` is
+          `None`. The caller must attempt the effect and call `put` exactly
+          once afterwards to complete it.
+        - `COMPLETED_REPEAT`: a completed reservation already exists with
+          this exact `content_digest`; `existing` is its `StoredConsumption`.
+        - `CONFLICT`: a completed reservation exists with a DIFFERENT
+          `content_digest`; `existing` is its `StoredConsumption`.
+        - `IN_PROGRESS`: an open (not yet completed) reservation already
+          exists for `(iss, jti)`. Returned regardless of THIS call's own
+          `content_digest` -- an open reservation's eventual digest is not
+          yet known, so no comparison is made against one; only a completed
+          row is ever compared. The same in both the in-memory and database
+          forms.
+
+          A `WON` reservation that is never completed (the recipient
+          crashed, or otherwise never called `put`) stays `IN_PROGRESS`
+          forever: there is no expiry. Every later presentation of that
+          permit is refused here, retryable, until an operator resolves the
+          stuck reservation by hand -- completing it if the effect is
+          confirmed (out of band) to have happened, or clearing the row if
+          confirmed it did not. An automatic expiry is deliberately not
+          provided: it could let the effect run a second time for a permit
+          whose first attempt genuinely succeeded but crashed before
+          recording it.
+        """
+        ...
+
+    def put(self, iss: str, jti: str, consumption: StoredConsumption) -> None:
+        """Complete the OPEN reservation `try_reserve` returned `WON` for.
+
+        Raises `ReservationNotOpenError` if there is no open reservation for
+        `(iss, jti)` to complete -- already completed, or never reserved. The
+        database form is one `UPDATE ... WHERE iss = ? AND jti = ? AND
+        completed = FALSE`; zero rows affected is the same error.
+        """
+        ...
 
 
 class InMemoryConsumeStore:
     """A reference implementation for tests. Not durable, not shared across
-    processes -- exactly the shape profile §12 says a real recipient must not use."""
+    processes -- exactly the shape profile §12 says a real recipient must not
+    use. The lock makes `try_reserve`/`put` atomic within this one process; a
+    real deployment needs the database form documented on
+    `ConsumeStore.try_reserve`, which is atomic across processes too."""
 
     def __init__(self) -> None:
         self._store: dict[tuple[str, str], StoredConsumption] = {}
         self._in_progress: set[tuple[str, str]] = set()
+        self._lock = threading.Lock()
 
-    def get(self, iss: str, jti: str) -> StoredConsumption | None:
-        return self._store.get((iss, jti))
+    def try_reserve(
+        self, iss: str, jti: str, content_digest: str
+    ) -> tuple[ReservationOutcome, StoredConsumption | None]:
+        key = (iss, jti)
+        with self._lock:
+            existing = self._store.get(key)
+            if existing is not None:
+                if existing.content_digest == content_digest:
+                    return ReservationOutcome.COMPLETED_REPEAT, existing
+                return ReservationOutcome.CONFLICT, existing
+            if key in self._in_progress:
+                return ReservationOutcome.IN_PROGRESS, None
+            self._in_progress.add(key)
+            return ReservationOutcome.WON, None
 
     def put(self, iss: str, jti: str, consumption: StoredConsumption) -> None:
-        self._store[(iss, jti)] = consumption
-        self._in_progress.discard((iss, jti))
+        key = (iss, jti)
+        with self._lock:
+            if key not in self._in_progress:
+                raise ReservationNotOpenError(
+                    f"no open reservation for (iss={iss!r}, jti={jti!r}) to complete -- "
+                    "already completed, or never reserved"
+                )
+            self._store[key] = consumption
+            self._in_progress.discard(key)
 
-    def in_progress(self, iss: str, jti: str) -> bool:
-        return (iss, jti) in self._in_progress
-
-    def mark_in_progress(self, iss: str, jti: str) -> None:
-        self._in_progress.add((iss, jti))
+    def get(self, iss: str, jti: str) -> StoredConsumption | None:
+        """Not part of `ConsumeStore` -- a plain accessor kept for tests and
+        diagnostics that want to inspect a completed row directly."""
+        with self._lock:
+            return self._store.get((iss, jti))
 
 
 @dataclass(frozen=True)
@@ -460,7 +560,7 @@ def verify(
     if not local_policy(claims):
         return _fail(12, RefusalReason.LOCAL_POLICY)
 
-    # --- 13. (iss, jti) RESERVED, not yet completed ---
+    # --- 13. (iss, jti) RESERVED atomically, not yet completed ---
     # -00 §12's own sequence is "consume, perform, store the result" -- this
     # step only reserves and stops: it must not record a complete
     # result before the caller has even attempted the effect. The caller
@@ -470,43 +570,64 @@ def verify(
     # -- it must not collapse into a refusal (three distinct outcomes, this
     # package's own version of it), and a permit refused by an unavailable
     # store must not read as "the recipient looked and said no".
+    #
+    # `try_reserve` must be called, never the pre-0.13.2 get/in_progress/
+    # mark_in_progress sequence: that sequence was three independent
+    # `ConsumeStore` calls with no lock spanning them, so two truly
+    # concurrent presentations of one permit could both pass it and both
+    # receive a fresh VERIFIED (the 0.13.2 security fix). There is nowhere
+    # in onedoor's own code that builds a long-lived "Recipient" or config
+    # object ahead of a call -- `consume_store` only ever arrives as this
+    # call's own parameter -- so the check for a store that cannot reserve
+    # atomically lives here, not at some earlier construction point. It
+    # returns a could-not-check refusal rather than raising: a caller
+    # wrapping `verify()` in a broad `except Exception:` could otherwise
+    # catch a raised error and mistakenly proceed as though nothing were
+    # wrong, which a VerificationResult that is plainly never VERIFIED
+    # cannot be mistaken for.
+    if not hasattr(consume_store, "try_reserve"):
+        return _could_not_check(
+            "consume-store",
+            "ConsumeStore does not implement try_reserve(iss, jti, content_digest) -- "
+            "the get/in_progress/mark_in_progress sequence it replaced could not be "
+            "made race-free by this module alone and was removed in the 0.13.2 "
+            "security fix",
+        )
     try:
-        existing = consume_store.get(iss, jti)
-        if existing is not None:
-            # `get` returns a row only once `complete_reservation` has written
-            # one -- a completed reservation, never a merely-open one: a
-            # reservation never completed must not answer a retry with
-            # `verified`, and indeed never reaches this branch at all.
-            if existing.content_digest == request.content_digest_header.strip():
-                return VerificationResult(
-                    status=VerificationStatus.VERIFIED,
-                    repeat=True,
-                    detail="stored result returned",
-                    confirmation_token=existing.confirmation_token,
-                )
-            return _fail(
-                13,
-                RefusalReason.IDEMPOTENCY_CONFLICT,
-                "same (iss, jti), different Content-Digest",
-                retryable=False,
-            )
-        if consume_store.in_progress(iss, jti):
-            # The first pass's reservation is still open (whether it
-            # is genuinely in flight or the recipient crashed before
-            # completing it) -- a presenter can tell this apart from the
-            # permanent conflict above by `retryable` alone; both keep the
-            # same reason code for now, pending a second code in a future
-            # revision of the format this closes a gap in.
-            return _fail(
-                13,
-                RefusalReason.IDEMPOTENCY_CONFLICT,
-                "same (iss, jti) still in progress",
-                retryable=True,
-            )
-        consume_store.mark_in_progress(iss, jti)
+        outcome, existing = consume_store.try_reserve(
+            iss, jti, request.content_digest_header.strip()
+        )
     except Exception as exc:  # noqa: BLE001 - any consume-store failure is could-not-check
         return _could_not_check("consume-store", f"consume store unavailable: {exc}")
-    return VerificationResult(status=VerificationStatus.VERIFIED)
+
+    if outcome is ReservationOutcome.COMPLETED_REPEAT:
+        return VerificationResult(
+            status=VerificationStatus.VERIFIED,
+            repeat=True,
+            detail="stored result returned",
+            confirmation_token=existing.confirmation_token if existing else None,
+        )
+    if outcome is ReservationOutcome.CONFLICT:
+        return _fail(
+            13,
+            RefusalReason.IDEMPOTENCY_CONFLICT,
+            "same (iss, jti), different Content-Digest",
+            retryable=False,
+        )
+    if outcome is ReservationOutcome.IN_PROGRESS:
+        # The first pass's reservation is still open (whether it is
+        # genuinely in flight or the recipient crashed before completing
+        # it, forever -- try_reserve never expires one) -- a presenter can
+        # tell this apart from the permanent conflict above by `retryable`
+        # alone; both keep the same reason code for now, pending a second
+        # code in a future revision of the format this closes a gap in.
+        return _fail(
+            13,
+            RefusalReason.IDEMPOTENCY_CONFLICT,
+            "same (iss, jti) still in progress",
+            retryable=True,
+        )
+    return VerificationResult(status=VerificationStatus.VERIFIED)  # outcome is WON
 
 
 def complete_reservation(
@@ -528,6 +649,11 @@ def complete_reservation(
     repeat then returns `confirmation_token=None` too, honestly, rather than
     inventing one. Not called at all for a `REFUSED` or `COULD_NOT_CHECK`
     result: nothing was reserved for either to complete.
+
+    Called at most once per reservation: `consume_store.put` raises
+    `ReservationNotOpenError` if `(iss, jti)` has no open reservation to
+    complete (0.13.2 security fix, change 3) -- already completed, or never
+    reserved by `try_reserve` at all.
     """
     consume_store.put(
         iss,
