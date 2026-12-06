@@ -9,6 +9,14 @@ not in this repository.
 
 ### Security — `ConsumeStore` could let a bound permit's effect run twice under concurrent presentation
 
+**Affected:** every release from 0.8.0 (the first to ship
+`onedoor.permit.recipient.verify()`/`ConsumeStore`) through 0.13.1. **Exposed:**
+only recipients that can handle two presentations of the same permit at once --
+multiple threads, async tasks, or worker processes sharing one `ConsumeStore`. A
+recipient that only ever retries sequentially, or runs one at a time, was never
+affected. **Action:** upgrade; if you supply your own `ConsumeStore`, implement
+`try_reserve` first (see Migration below).
+
 `onedoor.permit.recipient.verify()`'s one-time-use guarantee (bound-permit profile
 §12) depended on three separate `ConsumeStore` calls -- `get`, `in_progress`,
 `mark_in_progress` -- with no lock spanning them. Two truly concurrent
@@ -39,8 +47,10 @@ already completed or never reserved at all. A reservation that is `WON` and
 never completed (the recipient crashes before calling `put`) stays open forever
 by design -- there is no expiry, since one would risk running the effect a
 second time for a permit whose first attempt actually succeeded but crashed
-before recording it; an operator resolves a stuck reservation by hand, from
-outside onedoor, once they know (out of band) whether the effect actually ran.
+before recording it. Every later presentation of that permit sees the
+retryable in-progress refusal for it instead of a fresh decision; an operator
+resolves a stuck reservation by hand, from outside onedoor, once they know
+(out of band) whether the effect actually ran.
 
 `onedoor.permit.recipient.InMemoryConsumeStore` (the reference implementation
 this package ships) implements `try_reserve` under a lock, closing the race
@@ -52,8 +62,8 @@ already documented.
 `onedoor.decision_digest.canonical_row_json` already serialized with
 `json.dumps`'s own default `ensure_ascii=True` -- this changes no behavior, only
 makes that choice visible in the source rather than riding along on a stdlib
-default a later edit here could silently flip. onetrace 0.12 depends on this
-exact serialization for its own digest recomputation. Pinned with a vector test:
+default a later edit here could silently flip. Verifiers that recompute
+decision digests depend on this exact serialization. Pinned with a vector test:
 a row carrying a euro sign, an accented letter, an emoji, and a non-BMP character
 outside either, hashing to a literal expected digest computed independently of
 this module, not by calling it back.
