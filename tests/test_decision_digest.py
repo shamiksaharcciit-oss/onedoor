@@ -81,3 +81,18 @@ def test_a_real_two_person_receipt_value_is_included_in_the_digest() -> None:
     absent = decision_digest({"id": 1, "approvers_json": None})
     present = decision_digest({"id": 1, "approvers_json": '["op-1","op-2"]'})
     assert absent != present
+
+
+def test_non_ascii_content_hashes_to_a_pinned_digest() -> None:
+    """onetrace 0.12 relies on this exact serialization (sorted keys, tight
+    separators, non-ASCII escaped) for a row whose content is not ASCII --
+    a euro sign, an accented letter, an emoji, and a non-BMP character
+    outside either. The expected value is computed independently of
+    `canonical_row_json`, not by calling it, so a change to its separators
+    or its (currently implicit) `ensure_ascii` default would be caught here
+    rather than silently agreeing with itself.
+    """
+    row = {"id": 1, "detail": "€ é \U0001f600 \U00020000"}
+    assert decision_digest(row) == (
+        "sha256:61d7c8655c79cb6169f7ba07802acb5704495ca5cf040b7f7d06d4ba6741c643"
+    )
