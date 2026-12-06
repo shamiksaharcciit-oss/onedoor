@@ -53,6 +53,25 @@ def _shell_blocks(path: Path) -> list[str]:
     return [text]
 
 
+def _reads_a_pipes_status(line: str) -> bool:
+    """True iff `line` reads `$?` from the exit of an actual pipeline.
+
+    `||` is shell logical-OR, not a pipe: `cmd || code=$?` reads `cmd`'s own
+    status, exactly like a bare `cmd; code=$?` would, so it is not the trap.
+    A `#`-led comment describes shell without running it, so it cannot read
+    anything's status either. Both are excluded before the real check: a
+    single `|` still present before the `$?` is a genuine pipeline.
+    """
+    if line.lstrip().startswith("#"):
+        return False
+    if "$?" not in line:
+        return False
+    if "PIPESTATUS" in line or "pipefail" in line:
+        return False
+    before = line.split("$?")[0]
+    return "|" in before.replace("||", "")
+
+
 def test_no_committed_shell_reads_a_status_that_belongs_to_a_pipe() -> None:
     """`cmd | tail` then `$?` reads *tail's* status. Third appearance, now a test.
 
@@ -64,17 +83,33 @@ def test_no_committed_shell_reads_a_status_that_belongs_to_a_pipe() -> None:
     for path in SHELL_BEARING:
         for block in _shell_blocks(path):
             for line in block.splitlines():
-                if "$?" not in line:
-                    continue
-                if "PIPESTATUS" in line or "pipefail" in line:
-                    continue
-                if "|" in line.split("$?")[0]:
+                if _reads_a_pipes_status(line):
                     offenders.setdefault(str(path.relative_to(ROOT)), []).append(line.strip())
     assert not offenders, (
         f"committed shell reads `$?` after a pipe: {offenders}. That is the last "
         "command's status, not the gate's. Use `python -m scripts.gate`, or take "
         "PIPESTATUS[0] deliberately."
     )
+
+
+def test_a_double_pipe_before_status_is_not_flagged() -> None:
+    """`||` is logical-OR, not a pipe -- `cmd || code=$?` reads `cmd`'s own status."""
+    assert not _reads_a_pipes_status('wait "$pid" || code=$?')
+
+
+def test_a_comment_describing_the_pattern_is_not_flagged() -> None:
+    """A `#`-led line describes shell; it does not run it, so it reads nothing."""
+    assert not _reads_a_pipes_status("#   || code=$?` instead, as elsewhere")
+
+
+def test_a_real_pipe_before_status_is_still_flagged() -> None:
+    """`cmd | tail` then `$?` still reads *tail's* status, not the piped command's."""
+    assert _reads_a_pipes_status("cmd | tail -5; echo $?")
+
+
+def test_a_pipe_after_the_double_pipe_is_still_flagged() -> None:
+    """A real pipe can sit before a `||` fallback on the same line; still a trap."""
+    assert _reads_a_pipes_status('cmd | tail -5 || true; echo "$?"')
 
 
 def test_the_runner_never_pipes_a_gate_into_anything() -> None:
