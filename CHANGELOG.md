@@ -5,7 +5,7 @@ onedoor is the reference implementation of the AADP Internet-Draft
 [CONFORMANCE.md](CONFORMANCE.md). The ticket-by-ticket plan is kept privately,
 not in this repository.
 
-## 0.13.2 — Unreleased
+## 0.13.2 — 2026-12-06
 
 ### Security — `ConsumeStore` could let a bound permit's effect run twice under concurrent presentation
 
