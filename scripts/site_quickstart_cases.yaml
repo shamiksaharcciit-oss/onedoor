@@ -1,0 +1,109 @@
+# The shared case table for scripts/site_quickstart_check.py (the CI
+# checker) and, later, onedoor.smoke. Seeded by value from the eleven-row
+# "check it works" table the developer site itself publishes -- a change
+# to one must be carried to the other by hand. This file is read directly
+# by the CI checker, never imported: onedoor.smoke does not exist in the
+# released onedoor this workflow installs from PyPI.
+#
+# Run in order, against one freshly started service, on one shared store:
+# request 4's budget check depends on request 2 having already spent part
+# of the day's cap, and request 10's kill-switch denial depends on request
+# 9 having engaged it two rows earlier.
+
+cases:
+  - name: health
+    method: GET
+    path: /v1/health
+    key: none
+    expect:
+      status: ok
+      kill_switch: false
+
+  - name: transfer_120
+    method: POST
+    path: /v1/decide
+    key: decide
+    body: {action_type: payments.transfer, params: {amount_eur: 120.00, destination_account: acct-1}, source: llm}
+    expect:
+      decision: permitted
+      reason: passed
+      effective_tier: 2
+
+  - name: undeclared_wire
+    method: POST
+    path: /v1/decide
+    key: decide
+    body: {action_type: wire.anywhere, params: {}, source: llm}
+    expect:
+      decision: denied
+      reason: default_deny
+      effective_tier: 3
+
+  - name: transfer_over_cap
+    method: POST
+    path: /v1/decide
+    key: decide
+    body: {action_type: payments.transfer, params: {amount_eur: 400.00, destination_account: acct-1}, source: llm}
+    expect:
+      decision: denied
+      reason: budget_exhausted
+
+  - name: ledger_read
+    method: POST
+    path: /v1/decide
+    key: decide
+    body: {action_type: ledger.read, params: {account_id: acct-1}, source: llm}
+    expect:
+      decision: executed
+      reason: observe
+      effective_tier: 0
+
+  - name: payouts_schedule_propose
+    method: POST
+    path: /v1/decide
+    key: decide
+    body: {action_type: payouts.schedule, params: {batch_id: b-1}, source: llm}
+    expect:
+      decision: proposed
+      reason: tier_confirm
+      effective_tier: 3
+
+  - name: list_approvals
+    method: GET
+    path: /v1/approvals
+    key: admin
+    expect:
+      list_nonempty: true
+
+  - name: approve_payout
+    method: POST
+    path: /v1/approvals/1/approve
+    key: admin
+    expect:
+      decision: dry_run
+      detail: "would have executed"
+
+  - name: killswitch_engage
+    method: POST
+    path: /v1/killswitch
+    key: admin
+    body: {engaged: true}
+    expect:
+      kill_switch: true
+
+  - name: transfer_while_engaged
+    method: POST
+    path: /v1/decide
+    key: decide
+    body: {action_type: payments.transfer, params: {amount_eur: 120.00, destination_account: acct-1}, source: llm}
+    expect:
+      decision: denied
+      reason: kill_switch
+
+  - name: killswitch_disengage
+    method: POST
+    path: /v1/killswitch
+    key: admin
+    body: {engaged: false}
+    expect:
+      kill_switch: false
