@@ -173,9 +173,23 @@ def open_state(
     *,
     config: EngineConfig | None = None,
     db_defaulted: bool = True,
+    migrate: bool = True,
 ) -> StudioState:
+    """Open the enforcer and Studio connections.
+
+    `migrate` defaults to `True` for every documented standalone caller
+    (`python -m onedoor.studio` included) -- Studio run alone is still
+    responsible for bringing up its own enforcer db. `onedoor ui` is the one
+    caller that passes `migrate=False`: its supervisor migrates the enforcer
+    db exactly once, before spawning either child, so the UX never writes to
+    it outside of ratification (see `onedoor/ui/launcher.py`). Passing
+    `migrate=False` against a db no one has migrated yet leaves this call
+    with a connection to tables that do not exist -- a caller's bug, not a
+    silent degradation this function should guess around.
+    """
     database = Database(db_path)
-    database.init()
+    if migrate:
+        database.init()
     return StudioState(
         # Cross-thread on both, because both are read on FastAPI's threadpool threads.
         # `StudioState.lock` is what makes that safe rather than merely quiet.

@@ -2,7 +2,9 @@
 the UX actually answers HTTP, with the Host/Origin guard installed, before
 tearing both down. Slow relative to the rest of this slice's tests (two real
 uvicorn boots) -- kept to exactly one case; the pieces each have their own
-fast unit tests elsewhere in this directory.
+fast unit tests elsewhere in this directory, including the migration fix
+(`test_launcher_migration.py`), which this test now uses for real rather
+than working around.
 """
 
 from __future__ import annotations
@@ -35,21 +37,18 @@ def _wait_for_port(port: int, *, timeout: float = 20.0) -> bool:
 def test_the_ux_child_answers_http_with_the_rebinding_guard_installed(
     tmp_path: Path,
 ) -> None:
-    from onedoor.store.db import Database
-    from onedoor.ui.launcher import _service_env, _spawn, _ux_env
+    from onedoor.ui.launcher import _ensure_enforcer_migrated, _service_env, _spawn, _ux_env
 
     policies_path = tmp_path / "policies.yaml"
     policies_path.write_text("policies: []\n", encoding="utf-8")
     db_path = str(tmp_path / "enforcer.db")
     studio_db_path = str(tmp_path / "studio.db")
-    # Pre-applied once, synchronously, before either child starts: the
-    # service and the UX both migrate the SAME enforcer db on their own
-    # startup, and starting both against a brand-new file at the same
-    # instant is a pre-existing migration race in onedoor/store/db.py, not
-    # something this slice introduces or is responsible for fixing. A real
-    # deployment's db file already exists by the time both processes run
-    # against it; this mirrors that rather than the worst-case cold start.
-    Database(db_path).init()
+    # The exact call `run_ui` makes before spawning either child -- not a
+    # workaround. The service and the UX both touch the SAME enforcer db on
+    # startup; migrating it here once, synchronously, before either process
+    # exists is what makes starting both at once against a brand-new file
+    # safe (see `onedoor/ui/launcher.py` and `test_launcher_migration.py`).
+    _ensure_enforcer_migrated(db_path)
 
     service_port = _free_port()
     ux_port = _free_port()

@@ -10,6 +10,20 @@ convenience. The UX child's own environment is built fresh for it, never
 inherited wholesale from this process -- it never carries
 `ONEDOOR_DECIDE_KEYS` or `ONEDOOR_ADMIN_KEYS`, even when this process's own
 environment does.
+
+This process also migrates the enforcer db exactly once, synchronously,
+before spawning either child. The service and Studio both bring up their
+own enforcer db when run standalone, and starting both at once against the
+same brand-new file is a real race (`sqlite3.OperationalError: duplicate
+column name`, since each sees no migration applied yet and both run it).
+Migrating here first, before either child exists, removes the race by
+construction rather than by timing: the service's own later `Database(...)
+.init()` call finds everything already applied and does nothing, and the
+UX never calls `.init()` on the enforcer db at all (see
+`onedoor/ui/_ux_entry.py`). The same race still exists for two independently
+started standalone launchers (`uvicorn onedoor.service.app:create_app` and
+`python -m onedoor.studio` against the same fresh file at once) -- out of
+scope here, carried as a backlog item.
 """
 
 from __future__ import annotations
@@ -44,6 +58,14 @@ def _ux_env(base_env: dict[str, str]) -> dict[str, str]:
     return env
 
 
+def _ensure_enforcer_migrated(db_path: str) -> list[str]:
+    """Apply any pending enforcer-db migrations, once, before either child
+    exists. Idempotent: a db already fully migrated returns `[]`."""
+    from onedoor.store.db import Database
+
+    return Database(db_path).init()
+
+
 def _spawn(module: str, args: list[str], env: dict[str, str]) -> subprocess.Popen[bytes]:
     return subprocess.Popen([sys.executable, "-m", module, *args], env=env)
 
@@ -70,6 +92,8 @@ def run_ui(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8787, help="the UX listener")
     parser.add_argument("--no-browser", action="store_true", help="print the URL; never open one")
     args = parser.parse_args(argv)
+
+    _ensure_enforcer_migrated(args.db)
 
     base_env = dict(os.environ)
     service_proc = _spawn(
