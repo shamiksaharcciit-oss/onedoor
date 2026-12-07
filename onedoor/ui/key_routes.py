@@ -288,7 +288,9 @@ def install_key_routes(
                 status_code=403,
             )
         try:
-            key_store.revoke(key_id)
+            key_admin.revoke_key(
+                audit_conn=audit_conn, key_store=key_store, key_id=key_id, actor=session.username
+            )
         except KeyStoreError as exc:
             return HTMLResponse(
                 content=_page(

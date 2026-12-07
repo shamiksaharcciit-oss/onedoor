@@ -267,6 +267,14 @@ def test_revoking_needs_no_password_and_takes_effect_immediately(tmp_path) -> No
         )
         assert resp.status_code == 303
         assert key_store.check(raw_key, role="decide") is False
+
+        events = state.studio.execute(
+            "SELECT event, actor FROM account_audit WHERE username = 'ci-runner' ORDER BY id"
+        ).fetchall()
+        assert [(r["event"], r["actor"]) for r in events][-1] == (
+            "service key revoked (decide)",
+            "alice",
+        )
     finally:
         key_store_conn.close()
         state.close()

@@ -178,3 +178,50 @@ def test_rotate_key_crash_between_the_two_writes_leaves_the_old_key_untouched_an
     # The real store was never touched by the crashing fake -- the old key is
     # exactly as it was before this attempt, still active.
     assert store.check(old_raw, role="decide") is True
+
+
+def test_revoke_key_writes_an_audit_row(store: KeyStore, audit_conn: sqlite3.Connection) -> None:
+    stored, raw_key = store.insert_new_key(role="decide", label="ci-runner")
+    key_admin.revoke_key(
+        audit_conn=audit_conn, key_store=store, key_id=stored.key_id, actor="alice"
+    )
+    events = audit_conn.execute(
+        "SELECT event, actor FROM account_audit WHERE username = 'ci-runner'"
+    ).fetchall()
+    assert [(r["event"], r["actor"]) for r in events] == [("service key revoked (decide)", "alice")]
+    assert store.check(raw_key, role="decide") is False
+
+
+def test_revoke_key_crash_between_the_two_writes_leaves_the_key_still_active(
+    audit_conn: sqlite3.Connection, store: KeyStore
+) -> None:
+    """Revoke only removes capability, so the equivalent crashed-mid-call
+    state runs the other way from create/rotate: the audit row already
+    describes the attempt, but the key is still active, never a
+    revocation nobody can see happened."""
+    stored, raw_key = store.insert_new_key(role="decide", label="ci-runner")
+
+    class _CrashingKeyStore:
+        def get(self, key_id: str):
+            return store.get(key_id)
+
+        def revoke(self, key_id: str) -> None:
+            raise RuntimeError("simulated crash between the audit write and the key write")
+
+    with pytest.raises(RuntimeError, match="simulated crash"):
+        key_admin.revoke_key(
+            audit_conn=audit_conn,
+            key_store=_CrashingKeyStore(),  # type: ignore[arg-type]
+            key_id=stored.key_id,
+            actor="alice",
+        )
+
+    events = audit_conn.execute(
+        "SELECT event FROM account_audit WHERE username = 'ci-runner'"
+    ).fetchall()
+    assert len(events) == 1
+    assert "revoked" in events[0]["event"]
+
+    # The real store was never touched by the crashing fake -- the key is
+    # exactly as it was before this attempt, still active.
+    assert store.check(raw_key, role="decide") is True
