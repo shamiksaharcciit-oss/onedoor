@@ -1,6 +1,6 @@
 """The ceremony, through the REAL combined app (Studio's routes plus
 sign-in and the role gate): an authenticated session ratifies as itself,
-design note 014 section 5 -- no declared-string fallback, the ceremony
+design note 014, section 5 -- no declared-string fallback, the ceremony
 page asks for nothing further, and the receipt (and its rendering) names
 the authenticated user, never a session note.
 """
