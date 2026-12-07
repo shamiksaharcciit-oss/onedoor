@@ -156,7 +156,12 @@ def test_a_0_10_2_shaped_store_upgrades_cleanly(tmp_path: Path) -> None:
     applied = Database(path).init()
     assert "0049_shadow_decisions.sql" in applied
     assert "0050_shadow_decisions_coverage.sql" in applied
-    assert len(applied) == 26  # 0033 through 0058
+    # Derived from the migrations folder itself, never a literal count: a
+    # 0.10.2-shaped store has applied everything through 0032 (set up
+    # above), so .init() here must apply exactly every later migration
+    # file that exists today, whatever that count currently is.
+    expected = sorted(p.name for p in _MIGRATIONS_DIR.glob("*.sql") if p.name[:4] > "0032")
+    assert sorted(applied) == expected
 
     conn = sqlite3.connect(path)
     try:
