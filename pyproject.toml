@@ -109,7 +109,14 @@ studio = ["fastapi>=0.115,<0.163", "uvicorn>=0.34,<0.55", "python-multipart>=0.0
 # the UX this launches actually carries sign-in (slices 2 onward) -- doing
 # that today, with the UX still Studio's unmodified app, would advertise a
 # feature this slice does not yet build.
-ui = ["fastapi>=0.115,<0.163", "uvicorn>=0.34,<0.55", "python-multipart>=0.0.9", "opentelemetry-api>=1.27,<1.46"]
+# `starlette` here too: `onedoor/ui/role_gate.py` imports `from starlette.routing
+# import Match` directly, to re-derive a route's path TEMPLATE from middleware
+# (see that module's own docstring) -- a real import this extra's own fastapi
+# dependency happens to satisfy today, but satisfied by a transitive pin is not
+# the same as declared, the same reasoning [service]/[studio]'s own
+# opentelemetry-api comments already give. Range matches the starlette actually
+# tested here.
+ui = ["fastapi>=0.115,<0.163", "uvicorn>=0.34,<0.55", "python-multipart>=0.0.9", "opentelemetry-api>=1.27,<1.46", "starlette>=1.0,<2"]
 otel = ["opentelemetry-api>=1.27,<1.46"]
 # Everything under examples/ needs these. They are not runtime
 # dependencies of the engine -- onedoor governs LangGraph, it does not
@@ -179,6 +186,14 @@ dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "mypy>=1.14,<2", "ruff==0.16.4",
        # `tests/test_packaging.py::test_every_third_party_import_is_declared_in_dev`
        # now catches that class locally, at the moment the import is written.
        "uvicorn>=0.34,<0.55",
+       # Same fix, same reason, as `uvicorn`'s own comment just above:
+       # `onedoor/ui/role_gate.py` imports `starlette.routing.Match` directly,
+       # reaching CI today only because fastapi happens to pull it in
+       # transitively -- found by `tests/test_packaging.py::
+       # test_every_third_party_import_is_declared_in_dev` itself, run for
+       # real against the whole tree rather than only the files a slice
+       # touched.
+       "starlette>=1.0,<2",
        # `eval/harness/record.py` imports this at module level, and `tests/eval/test_record.py`
        # exercises it against the real package. PINNED, not ranged, for the same
        # reproducibility reason as `cryptography` and `ruff` above. Outside
