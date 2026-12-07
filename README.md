@@ -23,6 +23,14 @@ If it does not play, the same video is on the
 [Supporting evidence](#tested-against-irreversible-actions) &middot;
 [Limitations](#limitations-and-non-claims)
 
+**Quickest check**, no extras beyond `[dev]` -- the decision/enforcement
+split itself, in under 15 seconds:
+
+```
+pip install -e ".[dev]"
+pytest tests/guardrail/test_decision_split.py -q
+```
+
 ## Why onedoor
 
 Agents with tools act. Under ambiguity, a conflicting constraint, or a tool
@@ -389,10 +397,14 @@ per-deployment value, rather than leaving it unset.
 
 ## Limitations and non-claims
 
+### What onedoor does not cover
+
 onedoor decides on an action as it is described to it. A tool mapped to the
 wrong action type, or an action described falsely by whatever called
 `decide_and_reserve`, is decided as described -- the decision point cannot
-see past the description it was given.
+see past the description it was given. Classifying the real call itself,
+and refusing a description that does not match it, is 0.15's own headline
+(see [`ROADMAP.md`](ROADMAP.md)), not something this release does yet.
 
 The evaluation above measures scripted scenarios against onedoor 0.11.1;
 it is not a claim about every agent, every tool, or every version.
