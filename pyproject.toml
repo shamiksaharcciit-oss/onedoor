@@ -26,6 +26,13 @@ Issues = "https://github.com/shamiksaharcciit-oss/onedoor/issues"
 Changelog = "https://github.com/shamiksaharcciit-oss/onedoor/blob/main/CHANGELOG.md"
 Documentation = "https://oneproof.dev/onedoor/"
 
+[project.scripts]
+# `onedoor ui` (design note 014): the one-command launcher, spawning the
+# service and the management UX as two separate OS processes. No other
+# entry point existed before this -- every other operator action is still
+# `python -m onedoor.<module>`, documented as such, and unaffected.
+onedoor = "onedoor.ui.launcher:main"
+
 [project.optional-dependencies]
 # Ed25519 signing. An EXTRA rather than a hard requirement, by design:
 # chaining is opt-in and signing rides it, so a library-only user who never signs
@@ -93,6 +100,16 @@ service = ["fastapi>=0.115,<0.163", "uvicorn>=0.34,<0.55", "opentelemetry-api>=1
 # as [service]'s own comment above -- the Studio is a FastAPI app too, and
 # pulls the same unbounded dependency from fastapi on its own.
 studio = ["fastapi>=0.115,<0.163", "uvicorn>=0.34,<0.55", "python-multipart>=0.0.9", "opentelemetry-api>=1.27,<1.46"]
+# `onedoor ui` (design note 014): spawns both `onedoor.service` and the
+# management UX as subprocesses of the SAME installed environment, so it
+# needs both sides' runtime dependencies -- the same set [studio] already
+# names, [service]'s own being a subset of it. Kept as its own extra for
+# now, not `[studio]` renamed or aliased to it: the design note's ruling is
+# for `[studio]` to become an alias of `[ui]` through 0.14.x, but only once
+# the UX this launches actually carries sign-in (slices 2 onward) -- doing
+# that today, with the UX still Studio's unmodified app, would advertise a
+# feature this slice does not yet build.
+ui = ["fastapi>=0.115,<0.163", "uvicorn>=0.34,<0.55", "python-multipart>=0.0.9", "opentelemetry-api>=1.27,<1.46"]
 otel = ["opentelemetry-api>=1.27,<1.46"]
 # Everything under examples/ needs these. They are not runtime
 # dependencies of the engine -- onedoor governs LangGraph, it does not
