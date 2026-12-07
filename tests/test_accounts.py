@@ -256,7 +256,7 @@ def test_setup_code_expires(monkeypatch: pytest.MonkeyPatch) -> None:
     assert code.consume(code.code) is False
 
 
-# --- the global hashing-memory DoS defenses (ruled on review, 2026-12-07) -------------
+# --- the global hashing-memory DoS defenses (ruled on review) -------------------------
 
 
 def test_a_spray_of_many_distinct_unknown_usernames_never_exceeds_the_hash_gate_cap() -> None:

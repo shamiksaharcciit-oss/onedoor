@@ -1,8 +1,8 @@
 """What `main` (0.13.x, `SCHEMA_VERSION = 3`, no accounts tables) actually
 does opening a `studio.db` this branch's slice 2 wrote at schema 4 --
 tested against `main`'s own real source, not assumed from reading the
-current code's refusal branch. Asked on review, 2026-12-07: does a
-downgrade refuse clearly, or silently work while ignoring the new tables?
+current code's refusal branch. Asked on review: does a downgrade refuse
+clearly, or silently work while ignoring the new tables?
 """
 
 from __future__ import annotations
