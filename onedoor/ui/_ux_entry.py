@@ -32,8 +32,12 @@ def main(argv: list[str] | None = None) -> int:
     import uvicorn
 
     from onedoor.accounts import AccountStore, SetupCode
+    from onedoor.service import keys as key_fingerprint
+    from onedoor.service.key_store import KeyStore
+    from onedoor.service.key_store import open_store as open_key_store
     from onedoor.studio.server import create_app, open_state, require_loopback
     from onedoor.ui.auth import install_auth_routes, install_pre_setup_gate
+    from onedoor.ui.key_routes import install_key_routes
     from onedoor.ui.rebinding import install_rebinding_guard
     from onedoor.ui.role_gate import install_role_gate
     from onedoor.ui.sessions import SessionStore
@@ -43,13 +47,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--db", default="onedoor.db")
     parser.add_argument("--studio-db", default="studio.db")
+    parser.add_argument("--key-store-db", default=None)
     args = parser.parse_args(argv)
 
     require_loopback(args.host)
     state = open_state(args.db, args.studio_db, db_defaulted=False, migrate=False)
+    # Defaults to a sibling of `--db` rather than one fixed literal name --
+    # the same reason `onedoor.service.app.EngineState` derives its own
+    # default from `db_path` rather than a shared constant: every caller
+    # that never heard of this argument (including every existing test
+    # that spawns this entry point directly) would otherwise share, and
+    # leave behind, the very same stray file.
+    key_store_db_path = args.key_store_db or args.db + ".keys"
+    key_store_conn = open_key_store(key_store_db_path, check_same_thread=False)
     try:
         accounts_store = AccountStore(state.studio)
         setup_code = SetupCode.generate()
+        # Same secret-derivation convention as `onedoor.service.app`'s own
+        # EngineState: a secret file beside this store's own db path, never
+        # the enforcer db's fingerprint secret -- two different files.
+        key_store = KeyStore(key_store_conn, secret=key_fingerprint.load_secret(key_store_db_path))
         if not accounts_store.any_exist():
             print(
                 f"onedoor ui: no admin account yet -- setup code: {setup_code.code}",
@@ -75,11 +92,15 @@ def main(argv: list[str] | None = None) -> int:
         # FIRST (innermost), pre_setup_gate SECOND, rebinding_guard LAST
         # (outermost, running before either -- the Host/Origin check is the
         # most fundamental boundary and should see every request first).
+        install_key_routes(
+            app, accounts_store=accounts_store, key_store=key_store, audit_conn=state.studio
+        )
         install_role_gate(app, port=args.port, sessions=sessions)
         install_pre_setup_gate(app, accounts_store=accounts_store)
         install_rebinding_guard(app, port=args.port)
         uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     finally:
+        key_store_conn.close()
         state.close()
     return 0
 

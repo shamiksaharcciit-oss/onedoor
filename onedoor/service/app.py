@@ -78,7 +78,7 @@ from onedoor.guardrail.models import ActionRequest, Budget, Decision, DecisionRe
 from onedoor.guardrail.policy import PolicyStore
 from onedoor.guardrail.received import extract_raw_member
 from onedoor.integrations import approval_notify
-from onedoor.service import keys
+from onedoor.service import key_store, keys
 from onedoor.service.notify import Notifier, build_notifier
 from onedoor.service.telemetry import record_decision, span
 from onedoor.store.clock import now_utc, to_iso
@@ -137,9 +137,11 @@ def _extract_bearer(authorization: str | None) -> str:
     return authorization.removeprefix("Bearer ").strip()
 
 
-def require_decide(authorization: str | None = Header(default=None)) -> str:
+def require_decide(request: Request, authorization: str | None = Header(default=None)) -> str:
     token = _extract_bearer(authorization)
     if token in _keys("ONEDOOR_DECIDE_KEYS"):
+        return token
+    if request.app.state.engine.key_store.check(token, role="decide"):
         return token
     raise HTTPException(status_code=403, detail="key lacks decide role")
 
@@ -156,9 +158,11 @@ def _refuse_overlapping_roles() -> None:
         )
 
 
-def require_admin(authorization: str | None = Header(default=None)) -> str:
+def require_admin(request: Request, authorization: str | None = Header(default=None)) -> str:
     token = _extract_bearer(authorization)
     if token in _keys("ONEDOOR_ADMIN_KEYS"):
+        return token
+    if request.app.state.engine.key_store.check(token, role="admin"):
         return token
     raise HTTPException(status_code=403, detail="key lacks admin role")
 
@@ -321,6 +325,7 @@ class EngineState:
         notify_config: NotifyConfig | None = None,
         send_email: approval_notify.EmailSender | None = None,
         send_webhook: approval_notify.WebhookSender | None = None,
+        key_store_db: str | None = None,
     ) -> None:
         db = Database(db_path)
         db.init()
@@ -337,6 +342,26 @@ class EngineState:
         self.lock = threading.Lock()
         self.notifier: Notifier = build_notifier()
         self.key_secret = keys.load_secret(db_path)
+        # The persisted service-key store (design note 014, section 1 /
+        # slice 7): additive, not a cutover -- an empty store (the default
+        # for any deployment that never visits the key-management screen)
+        # changes nothing, since require_decide/require_admin below check
+        # ONEDOOR_DECIDE_KEYS/ONEDOOR_ADMIN_KEYS first either way. Its own
+        # SQLite file, never the enforcer db and never the Studio db.
+        #
+        # Defaults to a sibling of `db_path` rather than one fixed name --
+        # every existing test passes its OWN fresh `db_path`
+        # (`tempfile.mktemp(...)`) but none of them know about this
+        # argument yet, so a single global default would have every one of
+        # them share (and leave behind) the very same stray file.
+        default_key_store_db = ":memory:" if db_path == ":memory:" else db_path + ".keys"
+        resolved_key_store_db = (
+            key_store_db or os.environ.get("ONEDOOR_KEY_STORE_DB") or default_key_store_db
+        )
+        self.key_store = key_store.KeyStore(
+            key_store.open_store(resolved_key_store_db, check_same_thread=False),
+            secret=keys.load_secret(resolved_key_store_db),
+        )
         # Signed approval links (onedoor 0.11). None (absent, the
         # default) means the by-link routes refuse everything with 404, and
         # the propose path's own notify step never fires -- the feature is
@@ -491,6 +516,7 @@ def create_app(
     notify_config: NotifyConfig | None = None,
     send_email: approval_notify.EmailSender | None = None,
     send_webhook: approval_notify.WebhookSender | None = None,
+    key_store_db: str | None = None,
 ) -> FastAPI:
     _refuse_overlapping_roles()
     # Installed once per app, not per request -- uvicorn's own access
@@ -505,6 +531,7 @@ def create_app(
         notify_config=notify_config,
         send_email=send_email,
         send_webhook=send_webhook,
+        key_store_db=key_store_db,
     )
     app = FastAPI(title="onedoor decision service", version="0.3.0")
     app.state.engine = state

@@ -20,9 +20,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8099)
     parser.add_argument("--db", default=None)
     parser.add_argument("--policies", default=None)
+    parser.add_argument("--key-store-db", default=None)
     args = parser.parse_args(argv)
 
-    app = create_app(db_path=args.db, policies=args.policies)
+    app = create_app(db_path=args.db, policies=args.policies, key_store_db=args.key_store_db)
     install_rebinding_guard(app, port=args.port)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0

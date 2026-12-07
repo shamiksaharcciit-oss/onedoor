@@ -85,6 +85,7 @@ def run_ui(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="onedoor ui")
     parser.add_argument("--db", default="onedoor.db")
     parser.add_argument("--studio-db", default="studio.db")
+    parser.add_argument("--key-store-db", default=None)
     parser.add_argument("--policies", default="config/policies.yaml")
     parser.add_argument("--service-host", default="127.0.0.1")
     parser.add_argument("--service-port", type=int, default=8099)
@@ -94,6 +95,14 @@ def run_ui(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     _ensure_enforcer_migrated(args.db)
+
+    # Resolved once, here, and passed EXPLICITLY to both children -- the
+    # same default-from---db convention `onedoor.ui._ux_entry` and
+    # `onedoor.service.app.EngineState` each fall back to on their own,
+    # but resolving it in exactly one place is what guarantees both
+    # children agree on the same file even if either default ever
+    # changed independently.
+    key_store_db = args.key_store_db or args.db + ".keys"
 
     base_env = dict(os.environ)
     service_proc = _spawn(
@@ -107,6 +116,8 @@ def run_ui(argv: list[str] | None = None) -> int:
             args.db,
             "--policies",
             args.policies,
+            "--key-store-db",
+            key_store_db,
         ],
         _service_env(base_env),
     )
@@ -121,6 +132,8 @@ def run_ui(argv: list[str] | None = None) -> int:
             args.db,
             "--studio-db",
             args.studio_db,
+            "--key-store-db",
+            key_store_db,
         ],
         _ux_env(base_env),
     )

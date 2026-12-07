@@ -10,8 +10,12 @@ from __future__ import annotations
 import pytest
 
 from onedoor.accounts import AccountStore, SetupCode
+from onedoor.service import keys as key_fingerprint
+from onedoor.service.key_store import KeyStore
+from onedoor.service.key_store import open_store as open_key_store
 from onedoor.studio import server
 from onedoor.ui.auth import install_auth_routes
+from onedoor.ui.key_routes import install_key_routes
 from onedoor.ui.roles import PUBLIC, ROUTE_ROLES, NoRouteTableEntry, Role, role_for, satisfies
 
 
@@ -103,11 +107,18 @@ def real_app_routes(tmp_path):
     serves.
     """
     state = server.open_state(str(tmp_path / "onedoor.db"), str(tmp_path / "studio.db"))
+    key_store_conn = open_key_store(str(tmp_path / "keys.db"))
     try:
         accounts_store = AccountStore(state.studio)
         app = server.create_app(state)
         install_auth_routes(
             app, port=8787, accounts_store=accounts_store, setup_code=SetupCode.generate()
+        )
+        key_store = KeyStore(
+            key_store_conn, secret=key_fingerprint.load_secret(str(tmp_path / "keys.db"))
+        )
+        install_key_routes(
+            app, accounts_store=accounts_store, key_store=key_store, audit_conn=state.studio
         )
         pairs: set[tuple[str, str]] = set()
         for route in app.routes:
@@ -119,6 +130,7 @@ def real_app_routes(tmp_path):
                 pairs.add((method, path))
         yield pairs
     finally:
+        key_store_conn.close()
         state.close()
 
 

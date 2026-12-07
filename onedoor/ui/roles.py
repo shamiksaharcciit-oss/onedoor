@@ -112,6 +112,15 @@ ROUTE_ROLES: dict[tuple[str, str], Role | str] = {
     ("PUT", "/api/v1/drafts/{draft_id}/rules/{action_type}"): Role.ADMIN,
     ("DELETE", "/api/v1/drafts/{draft_id}/rules/{action_type}"): Role.ADMIN,
     ("POST", "/api/v1/drafts/{draft_id}/submit"): Role.ADMIN,
+    # The key-management screen (slice 7): create/rotate/revoke a
+    # service key is as sensitive as authoring policy itself, so it is
+    # admin-only, with no operator-level reading of it either -- a key's
+    # own existence, role and label are not exposed to viewer/operator
+    # sessions at all.
+    ("GET", "/keys"): Role.ADMIN,
+    ("POST", "/keys"): Role.ADMIN,
+    ("POST", "/keys/{key_id}/rotate"): Role.ADMIN,
+    ("POST", "/keys/{key_id}/revoke"): Role.ADMIN,
 }
 
 

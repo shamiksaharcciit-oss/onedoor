@@ -45,6 +45,20 @@ def load_secret(db_path: str) -> bytes:
     return value.encode("utf-8")
 
 
+def _hmac_digest(key: str, secret: bytes) -> str:
+    return hmac.new(secret, key.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
 def fingerprint(key: str, secret: bytes) -> str:
-    digest = hmac.new(secret, key.encode("utf-8"), hashlib.sha256).hexdigest()
-    return PREFIX + digest[:16]
+    return PREFIX + _hmac_digest(key, secret)[:16]
+
+
+def verification_hash(key: str, secret: bytes) -> str:
+    """The FULL (never truncated) HMAC-SHA-256 digest, used by
+    `onedoor.service.key_store` as the stored, lookup-by value for a
+    persisted key (design note 014, section 1 / slice 7) -- extending
+    this module's own existing primitive rather than duplicating the HMAC
+    construction. `fingerprint`'s own 16-hex-character truncation is fine
+    for telling keys apart in a log line; a value a lookup is actually
+    checked against keeps the full digest."""
+    return _hmac_digest(key, secret)
