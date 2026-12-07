@@ -39,6 +39,7 @@ import hmac
 import re
 import secrets
 import sqlite3
+import sys
 import threading
 import time
 import unicodedata
@@ -350,6 +351,31 @@ class AccountStore:
             )
             self._conn.execute("UPDATE accounts SET role = ? WHERE username = ?", (role, username))
 
+    def reset_password(self, username: str, password: bytes, *, actor: str) -> None:
+        """A lost password's recovery path (design note 014, section 3):
+        `python -m onedoor.accounts reset-password <username>` is the one
+        caller, and `actor` is always its own fixed `"cli"` marker there --
+        "possession of the box" is the recovery credential, same as every
+        other loopback-only surface in this engagement, not a second
+        sign-in step."""
+        if self.get(username) is None:
+            raise AccountError(f"no account named {username!r} exists")
+        _normalized_password(password)  # validated; the hash is computed from the raw bytes
+        salt = secrets.token_bytes(SALT_BYTES)
+        digest = _scrypt(password, salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P, dklen=SCRYPT_DKLEN)
+        now = _now_iso()
+        with tx(self._conn):
+            self._conn.execute(
+                "INSERT INTO account_audit (username, event, actor, created_at) "
+                "VALUES (?, 'password reset', ?, ?)",
+                (username, actor, now),
+            )
+            self._conn.execute(
+                "UPDATE accounts SET salt_hex = ?, hash_hex = ?, n = ?, r = ?, p = ?, "
+                "dklen = ? WHERE username = ?",
+                (salt.hex(), digest.hex(), SCRYPT_N, SCRYPT_R, SCRYPT_P, SCRYPT_DKLEN, username),
+            )
+
 
 @dataclass
 class SetupCode:
@@ -388,3 +414,57 @@ class SetupCode:
             return False
         self._consumed = True
         return True
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`python -m onedoor.accounts reset-password <username>` (design note
+    014, section 3): the one CLI-only recovery path for a lost password,
+    run from the same machine -- "possession of the box" is the recovery
+    credential. The new password is read with `getpass` (never a CLI
+    argument: a password on argv sits in shell history and in every other
+    process's view of this one's command line), asked twice and compared
+    before anything is written.
+
+    `onedoor.studio.store` is imported here, not at module scope: that
+    module itself imports `onedoor.accounts` (for `accounts.SCHEMA_SQL`,
+    concatenated into its own schema) -- a top-level import in the other
+    direction would be a real circular import, not just an unused one.
+    """
+    import argparse
+    import getpass
+
+    from onedoor.studio.store import open_store
+
+    parser = argparse.ArgumentParser(prog="python -m onedoor.accounts")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    reset = subparsers.add_parser(
+        "reset-password", help="reset a local account's password from the command line"
+    )
+    reset.add_argument("username")
+    reset.add_argument("--studio-db", default="studio.db", help="path to the Studio database")
+    args = parser.parse_args(argv)
+
+    conn = open_store(args.studio_db, check_same_thread=False)
+    try:
+        store = AccountStore(conn)
+        if store.get(args.username) is None:
+            print(f"no account named {args.username!r} exists", file=sys.stderr)
+            return 1
+        password = getpass.getpass("New password: ").encode("utf-8")
+        confirm = getpass.getpass("Confirm new password: ").encode("utf-8")
+        if password != confirm:
+            print("the two entries did not match; nothing was changed", file=sys.stderr)
+            return 1
+        try:
+            store.reset_password(args.username, password, actor="cli")
+        except AccountError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+        print(f"password reset for {args.username!r}")
+        return 0
+    finally:
+        conn.close()
+
+
+if __name__ == "__main__":  # pragma: no cover - exercised via the console script
+    raise SystemExit(main())

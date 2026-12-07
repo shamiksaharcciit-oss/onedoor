@@ -180,6 +180,41 @@ def test_deactivate_and_set_role_each_write_their_own_audit_row(
     assert account.active is False
 
 
+def test_reset_password_changes_which_password_verifies(store: AccountStore) -> None:
+    store.create("alice", b"the original password", role="admin", actor="setup")
+    store.reset_password("alice", b"a brand new password", actor="cli")
+    assert store.verify_password("alice", b"the original password") is None
+    assert store.verify_password("alice", b"a brand new password") is not None
+
+
+def test_reset_password_on_an_unknown_username_is_refused(store: AccountStore) -> None:
+    with pytest.raises(AccountError, match="no account named"):
+        store.reset_password("nobody", b"a brand new password", actor="cli")
+
+
+def test_reset_password_rejects_a_too_short_password_and_changes_nothing(
+    store: AccountStore,
+) -> None:
+    store.create("alice", b"the original password", role="admin", actor="setup")
+    with pytest.raises(AccountError, match=str(MIN_PASSWORD_LENGTH)):
+        store.reset_password("alice", b"short11char", actor="cli")
+    assert store.verify_password("alice", b"the original password") is not None
+
+
+def test_reset_password_writes_exactly_one_audit_row(
+    store: AccountStore, conn: sqlite3.Connection
+) -> None:
+    store.create("alice", b"the original password", role="admin", actor="setup")
+    store.reset_password("alice", b"a brand new password", actor="cli")
+    events = [
+        (r["event"], r["actor"])
+        for r in conn.execute(
+            "SELECT event, actor FROM account_audit WHERE username = 'alice' ORDER BY id"
+        ).fetchall()
+    ]
+    assert events == [("created", "setup"), ("password reset", "cli")]
+
+
 def test_the_audit_table_has_no_update_or_delete_code_path(conn: sqlite3.Connection) -> None:
     """Structural, not behavioral: the module's own source must never issue
     an UPDATE or a DELETE against `account_audit` -- insert-only by what
