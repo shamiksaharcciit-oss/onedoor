@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from html import escape
 
-from onedoor.studio.ratify import RatificationView
+from onedoor.studio.ratify import RatificationView, ratifier_label
 
 NO_BACKTEST_SENTENCE = "No backtest informed this ratification."
 """The exact words, referenced by both renderers and by the tests that hold them.
@@ -78,7 +78,7 @@ def render_text(view: RatificationView) -> str:
         f"  from   {_short(view.from_version)}",
         f"  to     {view.to_version}",
         f"  change {_change_words(view)}",
-        f"  session {view.ratified_by_session} (declared, not authenticated)",
+        f"  ratifier {ratifier_label(view.ratified_by_session, view.ratified_by_user)}",
         f"  at     {view.ratified_at}",
         f"  kill switch {'ENGAGED' if view.kill_switch_engaged else 'not engaged'} at ratification",
         f"  {_backtest_sentence(view)}",
@@ -99,8 +99,7 @@ def render_html(view: RatificationView) -> str:
         f'<dl><dt>from</dt><dd class="hash">{e(_short(view.from_version))}</dd>'
         f'<dt>to</dt><dd class="hash">{e(view.to_version)}</dd>'
         f"<dt>change</dt><dd>{e(_change_words(view))}</dd>"
-        f"<dt>session</dt><dd>{e(view.ratified_by_session)} "
-        "<span>(declared, not authenticated)</span></dd>"
+        f"<dt>ratifier</dt><dd>{e(ratifier_label(view.ratified_by_session, view.ratified_by_user))}</dd>"
         f"<dt>at</dt><dd>{e(view.ratified_at)}</dd>"
         f"<dt>kill switch</dt><dd>{e(switch)} at ratification</dd></dl>"
         f'<p class="backtest">{e(_backtest_sentence(view))}</p>'

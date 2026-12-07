@@ -510,8 +510,9 @@ def test_the_receipt_names_the_session_and_says_it_is_declared(fresh: Connection
     )
     sealed = receipt.sealed()
     assert sealed["ratified_by_session"] == SESSION
+    assert sealed["ratified_by_user"] is None
     assert "ratified_by" not in sealed, "the short name reads as an identity claim"
-    assert sealed["schema"] == "onedoor/ratification/1"
+    assert sealed["schema"] == "onedoor/ratification/2"
 
 
 def test_the_receipt_is_its_own_content_address(fresh: Connection) -> None:

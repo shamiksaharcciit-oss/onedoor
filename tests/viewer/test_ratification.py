@@ -177,6 +177,7 @@ def test_a_citation_that_does_not_resolve_is_not_rendered_as_no_citation(
         changes=ratify.Changes(added=["demo.spend"], modified=[]),
         kill_switch_engaged=False,
         ratified_by_session=SESSION,
+        ratified_by_user=None,
         ratified_at="2026-01-01T00:00:00Z",
         backtest=ratify.CitedBacktest(digest="b" * 64, provenance=None),
         digest="c" * 64,
@@ -205,11 +206,29 @@ def test_every_view_shows_both_hashes(conn: Connection, render) -> None:
 
 @pytest.mark.parametrize("render", ratification.RENDERERS, ids=lambda fn: fn.__name__)
 def test_every_view_says_the_session_is_declared(conn: Connection, render) -> None:
-    """The field's name carries its caveat; the rendering says it in words too."""
+    """A declared session is never shown as if it were an authenticated
+    identity (design note 014, section 5; `ratify.ratifier_label`)."""
     view = _ratified(conn)
     out = render(view)
     assert SESSION in out
-    assert "declared, not authenticated" in out
+    assert f"declared: {SESSION}" in out
+
+
+@pytest.mark.parametrize("render", ratification.RENDERERS, ids=lambda fn: fn.__name__)
+def test_an_authenticated_ratifier_is_shown_as_signed_in_not_declared(
+    conn: Connection, render
+) -> None:
+    receipt = ratify.ratify(
+        conn,
+        [_policy(), _restore()],
+        expected_version=policy_loader.current_version(conn),
+        ratified_by_user="alice",
+        now=FROZEN_NOW,
+    )
+    view = ratify.view_model(conn, receipt.sealed())
+    out = render(view)
+    assert "signed in as alice" in out
+    assert "declared" not in out
 
 
 @pytest.mark.parametrize("render", ratification.RENDERERS, ids=lambda fn: fn.__name__)
@@ -238,6 +257,7 @@ def test_the_html_rendering_escapes_store_values() -> None:
         changes=ratify.Changes(added=["<script>alert(1)</script>"], modified=[]),
         kill_switch_engaged=False,
         ratified_by_session="<img src=x onerror=1>",
+        ratified_by_user=None,
         ratified_at="2026-01-01T00:00:00Z",
         backtest=None,
         digest="c" * 64,

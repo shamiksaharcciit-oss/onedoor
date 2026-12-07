@@ -22,6 +22,7 @@ from onedoor.studio import (
     live,
     live_proposer,
     proposer,
+    ratify,
     reevaluate,
     shell,
     staging,
@@ -845,13 +846,17 @@ def _rules_block(view: drafts.DraftView) -> str:
     )
 
 
-def ceremony_body(view: drafts.DraftView) -> str:
+def ceremony_body(view: drafts.DraftView, *, authenticated_user: str | None = None) -> str:
     """The ratify page: three true things and one deliberate confirm.
 
     Its gravity comes from the digest, the diff and the irreversibility stated.
     Nothing here dramatizes beyond what the engine does: no countdown, no warning
     the engine cannot back, and no claim that the change is irreversible in a stronger
     sense than *the way back is forward*.
+
+    `authenticated_user`, when given (design note 014, section 5), is who the
+    receipt will actually name -- the form asks for nothing further, never a
+    declared-string note alongside an identity the request already carries.
     """
     panels = view.view.panels
     if panels is None:
@@ -889,11 +894,25 @@ def ceremony_body(view: drafts.DraftView) -> str:
         + '<div class="panel"><h3>Confirm</h3>'
         + f'<p class="plain">{escape(drafts.IRREVERSIBLE)}</p>'
         + f'<form method="post" action="/drafts/{escape(view.draft.draft_id)}/ratify">'
-        + '<input name="session" required aria-label="Session note" '
-        + 'placeholder="who is ratifying (recorded on the receipt)">'
+        + (
+            f'<p class="note">Ratifying as <code>{escape(authenticated_user)}</code>, '
+            "recorded on the receipt as the authenticated principal.</p>"
+            if authenticated_user is not None
+            else (
+                '<input name="session" required aria-label="Session note" '
+                'placeholder="who is ratifying (recorded on the receipt)">'
+            )
+        )
         + '<button class="sealbtn" type="submit">Ratify</button></form>'
-        + '<p class="note">The name given is recorded as <code>ratified_by_session</code> '
-        + "on the receipt. It is what this store knows, not an authenticated identity.</p>"
+        + (
+            ""
+            if authenticated_user is not None
+            else (
+                '<p class="note">The name given is recorded as '
+                "<code>ratified_by_session</code> on the receipt. It is what this store "
+                "knows, not an authenticated identity.</p>"
+            )
+        )
         + "</div>"
     )
 
@@ -924,7 +943,9 @@ def receipt_body(outcome: Any, draft_id: str) -> str:
         f"<dt>Receipt</dt>"
         f"<dd>{shell.digest_html(receipt.sealed()['ratification_digest'])}</dd>"
         f'<dt>Ratified at</dt><dd class="mono">{escape(receipt.ratified_at)}</dd>'
-        f'<dt>By session</dt><dd class="mono">{escape(receipt.ratified_by_session)}</dd>'
+        f'<dt>Ratified by</dt><dd class="mono">'
+        f"{escape(ratify.ratifier_label(receipt.ratified_by_session, receipt.ratified_by_user))}"
+        "</dd>"
         f"<dt>Kill switch</dt><dd>{switch}</dd></dl>"
         '<p class="note">Recorded at ratification. The switch does not block ratifying '
         "\u2014 nothing ratified can move while it holds.</p></div>"

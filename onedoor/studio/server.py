@@ -348,7 +348,8 @@ def ratify_draft(
     state: StudioState,
     draft_id: str,
     *,
-    session: str,
+    session: str | None = None,
+    ratified_by_user: str | None = None,
     backtest_digest: str | None = None,
     now: datetime | None = None,
 ) -> RatifyOutcome:
@@ -357,6 +358,10 @@ def ratify_draft(
     The draft's models are passed **in memory** — the ceremony takes `list[Policy]` as
     an argument and never needed a draft's address, only its content, which is what
     makes the two-store split cost nothing here.
+
+    Exactly one of `session` (the deprecated declared string) or
+    `ratified_by_user` (an authenticated username, design note 014) is
+    given by the caller -- `ratify.ratify` itself enforces that, below.
     """
     draft = store.load(state.studio, draft_id)
     if draft is None:
@@ -367,6 +372,7 @@ def ratify_draft(
             draft.policies,
             expected_version=draft.base_version,
             ratified_by_session=session,
+            ratified_by_user=ratified_by_user,
             backtest_digest=backtest_digest,
             effects=draft.effects,
             now=now or now_utc(),
@@ -740,20 +746,22 @@ def create_app(state: StudioState) -> Any:
             )
 
     @app.get("/drafts/{draft_id}/ratify", response_class=HTMLResponse)
-    def ceremony_page(draft_id: str) -> Any:
+    def ceremony_page(request: Request, draft_id: str) -> Any:
         """The ceremony, shown before it is performed.
 
         A GET that changes nothing: the operator reads what will be in force, what
         changes, and what ratifying does not undo, and only then confirms. Splitting the
         reading from the doing is the whole reason this is a page and not a button.
         """
+        onedoor_session = getattr(request.state, "onedoor_session", None)
+        authenticated_user = getattr(onedoor_session, "username", None)
         with state.lock:
             try:
                 view = drafts.build(state.enforcer, state.studio, draft_id, config=state.config)
             except store.StudioStoreError:
                 return _draft_missing(draft_id)
             return shell.render(
-                body=screens.ceremony_body(view),
+                body=screens.ceremony_body(view, authenticated_user=authenticated_user),
                 banner=banner_for(state),
                 tabs=tabs_for(state),
                 active="drafts",
@@ -763,27 +771,43 @@ def create_app(state: StudioState) -> Any:
     @app.post("/drafts/{draft_id}/ratify", response_class=HTMLResponse)
     async def ceremony_confirm(request: Request, draft_id: str) -> Any:
         """Perform it, and render what came back \u2014 receipt or refusal, in the
-        ceremony's own words."""
-        fields = parse_qs((await request.body()).decode("utf-8"))
-        session = (fields.get("session") or [""])[0].strip()
-        if not session:
-            return HTMLResponse(
-                content=shell.render(
-                    body=(
-                        '<h2>Not ratified</h2><div class="rulebar"></div>'
-                        '<div class="empty">A session note is required: it is what the '
-                        "receipt records about who ratified. Nothing was applied.</div>"
+        ceremony's own words.
+
+        An authenticated session (design note 014; attached to
+        `request.state` by `onedoor.ui.role_gate`, read here by name only
+        -- this module has no hard dependency on that package) is who
+        ratifies. There is no declared-string fallback once one exists:
+        the form does not even ask for one in that case (`screens.py`),
+        and a "session" field submitted anyway is ignored, not recorded.
+        Only the deprecated launcher's own requests, which carry no such
+        session, still need the declared note.
+        """
+        onedoor_session = getattr(request.state, "onedoor_session", None)
+        authenticated_user = getattr(onedoor_session, "username", None)
+        session = None
+        if authenticated_user is None:
+            fields = parse_qs((await request.body()).decode("utf-8"))
+            session = (fields.get("session") or [""])[0].strip()
+            if not session:
+                return HTMLResponse(
+                    content=shell.render(
+                        body=(
+                            '<h2>Not ratified</h2><div class="rulebar"></div>'
+                            '<div class="empty">A session note is required: it is what the '
+                            "receipt records about who ratified. Nothing was applied.</div>"
+                        ),
+                        banner=banner_for(state),
+                        tabs=tabs_for(state),
+                        active="drafts",
+                        title="onedoor policy studio \u2014 not ratified",
                     ),
-                    banner=banner_for(state),
-                    tabs=tabs_for(state),
-                    active="drafts",
-                    title="onedoor policy studio \u2014 not ratified",
-                ),
-                status_code=400,
-            )
+                    status_code=400,
+                )
         with state.lock:
             try:
-                outcome = ratify_draft(state, draft_id, session=session)
+                outcome = ratify_draft(
+                    state, draft_id, session=session, ratified_by_user=authenticated_user
+                )
             except store.StudioStoreError:
                 return _draft_missing(draft_id)
             body = screens.receipt_body(outcome, draft_id)
@@ -1545,8 +1569,9 @@ def create_app(state: StudioState) -> Any:
             return {"draft_id": draft.draft_id, "base_version": draft.base_version}
 
     @app.post("/draft/{draft_id}/ratify", deprecated=True)
-    def ratify_endpoint(draft_id: str, session: str) -> dict[str, Any]:
-        """LEGACY, deprecated. Ratifies over HTTP with a DECLARED session string.
+    def ratify_endpoint(request: Request, draft_id: str, session: str = "") -> dict[str, Any]:
+        """LEGACY, deprecated. Ratifies over HTTP; a DECLARED session string
+        unless an authenticated session already names who is ratifying.
 
         Shipped under `ND-052`, undocumented and untested by path until ND-056 found
         it while checking the "no approval-by-API" wall against the code. The
@@ -1558,18 +1583,35 @@ def create_app(state: StudioState) -> Any:
         It stays through this release — launch week is the wrong week to
         break a published surface — and adds two teeth, both here:
 
-        1. **A witness test** pins its exact current behaviour, so its retirement in the
-           actor-identity release is a deliberate, tested change and never a silent one.
+        1. **A witness test** pins its exact current behaviour, so a future change to it
+           is deliberate and tested, never silent.
         2. **A deprecation field in its own response**, so a caller learns what this is
            from the thing itself rather than from documentation they never had to read.
 
-        It records `ratified_by_session`: declared, never authenticated. The receipt is
-        honest about that, which is why it was safe to leave serving and not safe to
-        leave unlabelled.
+        The actor-identity release (design note 014) landed as a role-table entry
+        mapping this route the SAME as its replacement, not as this route's own
+        retirement -- it keeps serving, now dual-mode exactly like
+        `/drafts/{draft_id}/ratify`: an authenticated session (attached by
+        `onedoor.ui.role_gate`) names the ratifier when `onedoor ui` is what is
+        running; the `session` body parameter is the fallback for a caller with
+        none, same as always.
         """
+        onedoor_session = getattr(request.state, "onedoor_session", None)
+        authenticated_user = getattr(onedoor_session, "username", None)
+        if authenticated_user is None and not session.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="session is required: it is what the receipt records about who "
+                "ratified, absent an authenticated session.",
+            )
         with state.lock:
             try:
-                outcome = ratify_draft(state, draft_id, session=session)
+                outcome = ratify_draft(
+                    state,
+                    draft_id,
+                    session=None if authenticated_user else session,
+                    ratified_by_user=authenticated_user,
+                )
             except store.StudioStoreError as exc:
                 raise HTTPException(status_code=404, detail=str(exc)) from exc
         if not outcome.ratified:

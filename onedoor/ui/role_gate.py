@@ -82,6 +82,11 @@ def install_role_gate(app: FastAPI, *, port: int, sessions: SessionStore) -> Fas
         if not roles.satisfies(session.role, required):
             return JSONResponse(status_code=403, content={"detail": "insufficient role"})
 
+        # Available to the route handler itself (e.g. the ratify routes need to
+        # know WHO, not just that the role check already passed) without a
+        # second cookie/session-store lookup -- request.state is Starlette's
+        # own documented mechanism for middleware to hand something forward.
+        request.state.onedoor_session = session
         return await call_next(request)
 
     return app

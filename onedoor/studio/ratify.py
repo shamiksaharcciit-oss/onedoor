@@ -68,12 +68,16 @@ from onedoor.store.clock import to_iso
 from onedoor.store.db import Database, tx
 from onedoor.studio import backtest
 
-SCHEMA = "onedoor/ratification/1"
-"""Version 1 records a **declared** session, not an authenticated principal.
-
-When ND-004/005 brings an authenticated caller identity, that is
-`onedoor/ratification/2`. Receipts are versioned for exactly this reason — the field's
-meaning changes, so its schema must.
+SCHEMA = "onedoor/ratification/2"
+"""Version 1 recorded only a **declared** session, never an authenticated
+principal. Version 2 (design note 014, section 5) adds `ratified_by_user`
+alongside it, populated from an authenticated session's username when one
+exists. Receipts are versioned for exactly this reason — the field's
+meaning changes, so its schema must. Every receipt made from here on
+carries the new field (`None` where there is still no authenticated
+principal, the deprecated declared-session path included) — v1's own
+already-sealed receipts are untouched, their stored bytes never
+recomputed to backfill a field they were never sealed with.
 """
 
 REFUSED_LOST_RACE = "active_version_moved"
@@ -316,7 +320,8 @@ class Ratification:
     changes: Changes
     effect_changes: Changes
     kill_switch_engaged: bool
-    ratified_by_session: str
+    ratified_by_session: str | None
+    ratified_by_user: str | None
     ratified_at: str
 
     def to_object(self) -> dict[str, Any]:
@@ -332,6 +337,7 @@ class Ratification:
             "effect_changes": self.effect_changes.to_object(),
             "kill_switch_engaged": self.kill_switch_engaged,
             "ratified_by_session": self.ratified_by_session,
+            "ratified_by_user": self.ratified_by_user,
             "ratified_at": self.ratified_at,
         }
 
@@ -375,7 +381,8 @@ def ratify(
     candidate: list[Policy],
     *,
     expected_version: str | None,
-    ratified_by_session: str,
+    ratified_by_session: str | None = None,
+    ratified_by_user: str | None = None,
     now: datetime,
     backtest_digest: str | None = None,
     effects: list[EffectPolicy] | None = None,
@@ -386,6 +393,13 @@ def ratify(
     first ratification on a fresh store, which is **absent, not empty**, and is not the
     same as "I did not check".
 
+    Exactly one of `ratified_by_session` (a declared string, the deprecated
+    path) or `ratified_by_user` (an authenticated username, design note
+    014) must be given — never both, never neither. There is no
+    declared-string fallback once a caller has an authenticated identity
+    to give instead; the check is here, in the ceremony itself, rather
+    than left to every caller's own discipline.
+
     The kill switch does **not** block this. It wins over every action under
     every policy, so nothing ratified can move while it holds: the moment of risk is the
     lift, not the ratification, and blocking here would punish the operator tightening
@@ -393,6 +407,18 @@ def ratify(
     The switch's state is recorded as a hashed field instead — *visible forever,
     deniable never* — and `killswitch.set_engaged` makes the lift the loud moment.
     """
+    has_session = bool(ratified_by_session and ratified_by_session.strip())
+    has_user = ratified_by_user is not None and ratified_by_user.strip() != ""
+    if has_session == has_user:
+        # TypeError, not ValueError: this is a caller bug (a wrong combination of
+        # arguments), never a candidate the loader refuses -- server.py's own
+        # `except ValueError` around this call exists for THAT case, and must not
+        # swallow this one into a user-facing "not ratified" refusal instead of
+        # the programming error it actually is.
+        raise TypeError(
+            "ratify() needs exactly one of ratified_by_session or ratified_by_user, "
+            f"got session={ratified_by_session!r} user={ratified_by_user!r}"
+        )
     with tx(conn):
         active = policy_loader.current_version(conn)
         if active != expected_version:
@@ -417,7 +443,8 @@ def ratify(
             changes=diff(_policies_at(conn, active), candidate),
             effect_changes=diff_effects(_effects_at(conn, active), list(effects or [])),
             kill_switch_engaged=engaged,
-            ratified_by_session=ratified_by_session,
+            ratified_by_session=ratified_by_session if has_session else None,
+            ratified_by_user=ratified_by_user if has_user else None,
             ratified_at=to_iso(now),
         )
         _store(conn, receipt, now)
@@ -427,6 +454,23 @@ def ratify(
 def _short(version: str | None) -> str:
     """Absent renders as a word, never as an empty string that reads like a hash."""
     return "no recorded version" if version is None else f"{version[:12]}..."
+
+
+def ratifier_label(ratified_by_session: str | None, ratified_by_user: str | None) -> str:
+    """How every reader (the Studio ceremony's own receipt page, the static
+    viewer) shows who ratified -- the two shapes never conflated, so
+    neither claims a stronger kind of knowledge than the receipt actually
+    recorded (design note 014, section 5; `docs/studio-constitution.md`
+    already states this principle for a different field). Exactly one of
+    the two arguments is non-None/non-empty on any receipt made by this
+    build; a receipt with neither (truly malformed, never produced by
+    `ratify()`) says so rather than rendering a blank.
+    """
+    if ratified_by_user:
+        return f"signed in as {ratified_by_user}"
+    if ratified_by_session:
+        return f"declared: {ratified_by_session}"
+    return "no ratifier recorded"
 
 
 def _policies_at(conn: sqlite3.Connection, version_hash: str | None) -> list[Policy]:
@@ -484,7 +528,7 @@ def _store(conn: sqlite3.Connection, receipt: Ratification, now: datetime) -> st
     conn.execute(
         "INSERT INTO ratifications (ratification_digest, from_version, to_version, "
         "candidate_digest, backtest_digest, kill_switch_engaged, ratified_by_session, "
-        "body_json, created_at) VALUES (?,?,?,?,?,?,?,?,?) "
+        "ratified_by_user, body_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?) "
         "ON CONFLICT(ratification_digest) DO NOTHING",
         (
             sealed["ratification_digest"],
@@ -494,6 +538,7 @@ def _store(conn: sqlite3.Connection, receipt: Ratification, now: datetime) -> st
             receipt.backtest_digest,
             int(receipt.kill_switch_engaged),
             receipt.ratified_by_session,
+            receipt.ratified_by_user,
             json.dumps(sealed, sort_keys=True, separators=(",", ":")),
             to_iso(now),
         ),
@@ -591,7 +636,8 @@ class RatificationView:
     to_version: str
     changes: Changes
     kill_switch_engaged: bool
-    ratified_by_session: str
+    ratified_by_session: str | None
+    ratified_by_user: str | None
     ratified_at: str
     backtest: CitedBacktest | None
     digest: str
@@ -618,7 +664,8 @@ def view_model(conn: sqlite3.Connection, sealed: dict[str, Any]) -> Ratification
             added=list(changes.get("added", [])), modified=list(changes.get("modified", []))
         ),
         kill_switch_engaged=bool(sealed.get("kill_switch_engaged")),
-        ratified_by_session=str(sealed.get("ratified_by_session", "")),
+        ratified_by_session=sealed.get("ratified_by_session"),
+        ratified_by_user=sealed.get("ratified_by_user"),
         ratified_at=str(sealed.get("ratified_at", "")),
         backtest=cited,
         digest=str(sealed.get("ratification_digest", "")),
