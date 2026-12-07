@@ -367,8 +367,24 @@ def test_the_pre_setup_gate_redirects_every_other_route_before_any_account_exist
     assert resp.status_code == 303
     assert resp.headers["location"] == "/setup"
 
-    # /setup and /signin themselves stay reachable
+    # /setup itself is the only route that stays reachable.
     assert client.get("/setup").status_code == 200
+
+
+def test_signin_itself_redirects_to_setup_before_any_account_exists(
+    state, accounts_store, setup_code
+) -> None:
+    """No credential could ever work before the first account exists, so
+    `/signin` is not exempt from the pre-setup gate either -- it must not
+    render a form that can only ever refuse."""
+    app = server.create_app(state)
+    install_auth_routes(app, port=PORT, accounts_store=accounts_store, setup_code=setup_code)
+    install_pre_setup_gate(app, accounts_store=accounts_store)
+    client = TestClient(app)
+
+    resp = client.get("/signin", follow_redirects=False)
+    assert resp.status_code == 303
+    assert resp.headers["location"] == "/setup"
 
 
 def test_the_pre_setup_gate_stops_blocking_once_the_first_account_exists(

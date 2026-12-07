@@ -62,7 +62,13 @@ route level instead of the hashing call itself)."""
 
 SETUP_BACKOFF_KEY = "setup"
 
-_EXEMPT_PATHS = frozenset({"/setup", "/signin"})
+_EXEMPT_PATHS = frozenset({"/setup"})
+"""`/signin` is deliberately NOT exempt: before any account exists, no
+credential could ever work, so `/signin` must redirect to `/setup` the
+same as every other route rather than render a form that can only ever
+refuse. Caught on review -- this module's own docstring already stated
+"every route except `/setup` itself redirects to it," but an earlier
+draft of this set included `/signin` anyway, contradicting it."""
 
 
 def _parse_form(body: bytes) -> dict[str, str]:
