@@ -131,6 +131,16 @@ langchain = ["langchain>=1.0", "httpx>=0.27"]
 # Deliberately NOT in [dev]: the example's tests use a stand-in for the base class,
 # so CI stays light and does not gain a heavy transitive tree it never exercises.
 litellm = ["litellm>=1.60"]
+# The sign-in cross-browser tests (design note 014, section 6): PINNED, same
+# reasoning as ruff's own pin just below -- a browser engine update changing cookie
+# behavior out from under this suite is exactly the kind of drift a test about cookie
+# behavior exists to catch, not absorb silently. Deliberately NOT in [dev]: installing
+# it also downloads Chromium/Firefox/WebKit's own binaries (hundreds of MB), which
+# would slow down or break every other contributor's ordinary `pytest -q` run for a
+# suite only this one slice's own tests need -- those tests skip cleanly when this
+# extra (and `playwright install`'s own browser download) is absent, rather than
+# failing the whole gate for everyone.
+playwright = ["playwright==1.65.3"]
 # ruff is PINNED, not floated. Lint rule sets change between ruff releases, so an
 # unpinned linter makes CI non-deterministic: the job can go red on a morning
 # nobody touched the code. Bump it deliberately, as its own commit.
