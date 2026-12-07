@@ -47,18 +47,23 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from onedoor import accounts
 from onedoor.guardrail.models import EffectPolicy, Policy
 from onedoor.store.clock import to_iso
 from onedoor.store.db import connect
 from onedoor.studio import descriptions
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 """The Studio store's own version. Not a number from the enforcer's migration sequence.
 
 Version 2 adds the proposer's own `descriptions` and `derivation_records` (see
 `studio.descriptions`). Version 3 adds `ND-056`'s `state` column, so a draft can be
-SUBMITTED for ratification without being ratified. Bumped rather than silently extended:
-a store written by version 1 and read by a build expecting version 3 must be
+SUBMITTED for ratification without being ratified. Version 4 adds local accounts and
+their append-only change audit (design note 014, section 3; see `onedoor.accounts`) --
+both brand-new tables, created unconditionally by `_SCHEMA` below regardless of this
+number, so a pre-existing v3 store opened by a v4-aware build gains them automatically.
+Bumped rather than silently extended:
+a store written by version 1 and read by a build expecting version 4 must be
 recognisable as such, and `open_store` already refuses a store from the FUTURE for the
 same reason.
 
@@ -101,6 +106,7 @@ CREATE TABLE IF NOT EXISTS policy_candidates (
 );
 """
     + _S6_SCHEMA
+    + accounts.SCHEMA_SQL
 )
 
 

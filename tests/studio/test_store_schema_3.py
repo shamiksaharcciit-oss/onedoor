@@ -26,7 +26,10 @@ def _columns(conn: sqlite3.Connection) -> set[str]:
 
 def test_a_fresh_store_is_version_three_with_the_state_column(tmp_path) -> None:
     conn = store.open_store(tmp_path / "studio.db")
-    assert conn.execute("SELECT version FROM studio_schema").fetchone()["version"] == 3
+    assert (
+        conn.execute("SELECT version FROM studio_schema").fetchone()["version"]
+        == store.SCHEMA_VERSION
+    )
     assert "state" in _columns(conn)
 
 
@@ -65,7 +68,10 @@ def test_a_version_two_store_gains_the_column_on_open(tmp_path) -> None:
 
     reopened = store.open_store(path)
     assert "state" in _columns(reopened), "the upgrade did not add the column"
-    assert reopened.execute("SELECT version FROM studio_schema").fetchone()["version"] == 3
+    assert (
+        reopened.execute("SELECT version FROM studio_schema").fetchone()["version"]
+        == store.SCHEMA_VERSION
+    )
     # And the row written under v2 survives, reading as the earliest state.
     survivor = store.load(reopened, "old-1")
     assert survivor is not None
