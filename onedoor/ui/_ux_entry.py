@@ -1,11 +1,12 @@
 """The subprocess entry `onedoor ui` spawns for the management UX, wrapped
-with the Host/Origin rebinding guard and (slice 3) sign-in. Runs Studio's
-existing routes unchanged, with the new `/setup`/`/signin`/`/signout`
-routes added onto the same app -- roles, the ratification migration, and
-the key store (slices 4-7) layer onto this same entry point too, not a
-new one. Never invoked directly by an operator -- `python -m
-onedoor.studio` is still the documented, unaffected standalone path
-(deprecated in 0.14, removed in 0.15, per the design note).
+with the Host/Origin rebinding guard, sign-in (slice 3), and the route
+role gate (slice 4). Runs Studio's existing routes unchanged, with the
+new `/setup`/`/signin`/`/signout` routes added onto the same app -- the
+ratification migration and the key store (slices 5-7) layer onto this
+same entry point too, not a new one. Never invoked directly by an
+operator -- `python -m onedoor.studio` is still the documented,
+unaffected standalone path (deprecated in 0.14, removed in 0.15, per the
+design note).
 
 Opens the enforcer db with `migrate=False`: the supervisor
 (`onedoor/ui/launcher.py`) migrates it exactly once, before spawning either
@@ -34,6 +35,8 @@ def main(argv: list[str] | None = None) -> int:
     from onedoor.studio.server import create_app, open_state, require_loopback
     from onedoor.ui.auth import install_auth_routes, install_pre_setup_gate
     from onedoor.ui.rebinding import install_rebinding_guard
+    from onedoor.ui.role_gate import install_role_gate
+    from onedoor.ui.sessions import SessionStore
 
     parser = argparse.ArgumentParser(prog="onedoor.ui._ux_entry")
     parser.add_argument("--host", default="127.0.0.1")
@@ -53,10 +56,26 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
 
+        sessions = SessionStore()
         app = create_app(state)
         install_auth_routes(
-            app, port=args.port, accounts_store=accounts_store, setup_code=setup_code
+            app,
+            port=args.port,
+            accounts_store=accounts_store,
+            setup_code=setup_code,
+            sessions=sessions,
         )
+        # Middleware order matters here: the LAST one installed runs FIRST on
+        # an incoming request (each wraps the ones already there). role_gate
+        # must run only once pre_setup_gate has already had its chance to
+        # redirect everything to /setup when no account exists at all --
+        # otherwise an unauthenticated request to a protected route would hit
+        # role_gate first and redirect to /signin instead, before the "no
+        # account yet" case was ever considered. So role_gate is installed
+        # FIRST (innermost), pre_setup_gate SECOND, rebinding_guard LAST
+        # (outermost, running before either -- the Host/Origin check is the
+        # most fundamental boundary and should see every request first).
+        install_role_gate(app, port=args.port, sessions=sessions)
         install_pre_setup_gate(app, accounts_store=accounts_store)
         install_rebinding_guard(app, port=args.port)
         uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
