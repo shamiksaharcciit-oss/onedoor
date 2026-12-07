@@ -11,7 +11,9 @@ from __future__ import annotations
 import hmac
 import inspect
 import sqlite3
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -20,7 +22,10 @@ from onedoor.accounts import (
     MIN_PASSWORD_LENGTH,
     AccountError,
     AccountStore,
+    ConcurrencyGate,
+    RateLimiter,
     SetupCode,
+    TooBusy,
 )
 
 
@@ -249,3 +254,103 @@ def test_setup_code_expires(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(time, "monotonic", lambda: future)
     assert code.expired() is True
     assert code.consume(code.code) is False
+
+
+# --- the global hashing-memory DoS defenses (ruled on review, 2026-12-07) -------------
+
+
+def test_a_spray_of_many_distinct_unknown_usernames_never_exceeds_the_hash_gate_cap() -> None:
+    """A per-username backoff does nothing here: every username below is
+    different, and each one still runs a full dummy scrypt hash. What
+    actually bounds concurrent memory is `_HASH_GATE` inside `_scrypt`
+    itself -- a MODULE-LEVEL gate shared by every `AccountStore`
+    regardless of which connection it uses, instrumented here by wrapping
+    the real `hashlib.scrypt` to record how many calls are in flight at
+    once, with a short sleep forcing genuine overlap between threads
+    rather than hoping for it. Each thread gets its own fresh in-memory
+    connection -- a real `sqlite3.Connection` is not safe to call
+    concurrently from multiple threads without its own lock, which is a
+    different concern than the one this test is about."""
+    lock = threading.Lock()
+    state = {"current": 0, "max_seen": 0}
+    real_scrypt = accounts.hashlib.scrypt
+
+    def tracking_scrypt(*args: object, **kwargs: object) -> bytes:
+        with lock:
+            state["current"] += 1
+            state["max_seen"] = max(state["max_seen"], state["current"])
+        try:
+            time.sleep(0.05)  # force genuine overlap between concurrent callers
+            return real_scrypt(*args, **kwargs)  # type: ignore[arg-type]
+        finally:
+            with lock:
+                state["current"] -= 1
+
+    def verify_with_a_fresh_connection(username: str) -> accounts.Account | None | TooBusy:
+        c = sqlite3.connect(":memory:")
+        c.row_factory = sqlite3.Row
+        c.executescript(accounts.SCHEMA_SQL)
+        try:
+            return AccountStore(c).verify_password(username, b"anything")
+        except TooBusy as exc:
+            # A spray deep enough to outlast the gate's own short timeout is
+            # refused, not silently granted a slot anyway -- exactly the
+            # "queued with a short timeout, or refused" shape this gate
+            # promises, and an acceptable outcome here, not a test failure.
+            return exc
+        finally:
+            c.close()
+
+    usernames = [f"nobody-{i}" for i in range(12)]
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(accounts.hashlib, "scrypt", tracking_scrypt)
+        with ThreadPoolExecutor(max_workers=12) as pool:
+            results = list(pool.map(verify_with_a_fresh_connection, usernames))
+
+    for result in results:
+        assert result is None or isinstance(result, TooBusy), (
+            f"every call must either complete (None, unknown username) or be refused "
+            f"(TooBusy) -- got {result!r}"
+        )
+    assert state["max_seen"] <= accounts._HASH_GATE_CAPACITY, (
+        f"{state['max_seen']} scrypt calls ran at once; the cap is {accounts._HASH_GATE_CAPACITY}"
+    )
+    assert state["max_seen"] >= 2, "the test never actually forced two calls to overlap"
+
+
+def test_concurrency_gate_refuses_rather_than_queuing_indefinitely() -> None:
+    """A fresh, tiny gate -- deterministic and isolated from the module's
+    own shared `_HASH_GATE` -- proves the refusal path itself: a second
+    caller beyond capacity, with no slot freed inside the timeout, gets
+    `TooBusy`, not an indefinite wait."""
+    gate = ConcurrencyGate(1, timeout=0.05)
+    released = threading.Event()
+
+    def hold_it() -> None:
+        with gate.acquire():
+            released.wait(timeout=2.0)
+
+    holder = threading.Thread(target=hold_it)
+    holder.start()
+    try:
+        time.sleep(0.02)  # let the holder actually acquire first
+        with pytest.raises(TooBusy):
+            with gate.acquire():
+                pass
+    finally:
+        released.set()
+        holder.join(timeout=2.0)
+
+
+def test_rate_limiter_allows_up_to_capacity_then_refuses_within_the_window() -> None:
+    limiter = RateLimiter(capacity=3, period=10.0)
+    now = 1000.0
+    assert [limiter.allow(now=now) for _ in range(3)] == [True, True, True]
+    assert limiter.allow(now=now) is False, "a 4th call inside the same window must be refused"
+
+
+def test_rate_limiter_allows_again_once_the_window_rolls_forward() -> None:
+    limiter = RateLimiter(capacity=1, period=10.0)
+    assert limiter.allow(now=0.0) is True
+    assert limiter.allow(now=5.0) is False
+    assert limiter.allow(now=10.1) is True, "the first hit should have aged out of the window"

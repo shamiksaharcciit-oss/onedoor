@@ -20,6 +20,16 @@ exist or neither does. (Slice 7's key store needs the ordered, two-step
 form instead, because its key row and its audit row live in two different
 SQLite files that cannot share one transaction -- this module's own rows
 never face that problem.)
+
+A per-username backoff (slice 3) throttles repeated guesses against ONE
+account, but it does nothing against a caller who tries many DISTINCT
+usernames once each -- including usernames that do not exist, since
+`verify_password`'s own timing defense runs a full dummy hash for those
+too. Each `scrypt` call costs 128 MiB regardless of which path it is on,
+so that spray's real cost is memory, not attempts-per-account, and nothing
+about per-username bookkeeping bounds it. `_HASH_GATE` below bounds how
+many of those calls may be computing at once, process-wide, which bounds
+the memory directly rather than inferring a bound from a request rate.
 """
 
 from __future__ import annotations
@@ -29,9 +39,13 @@ import hmac
 import re
 import secrets
 import sqlite3
+import threading
 import time
 import unicodedata
-from dataclasses import dataclass
+from collections import deque
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from onedoor.store.db import tx
@@ -57,6 +71,75 @@ other nesting; the route-to-role table that enforces that lives with the
 role check itself (slice 4), not here."""
 
 _USERNAME_RE = re.compile(r"^[a-z][a-z0-9_-]{1,63}$")
+
+
+class TooBusy(RuntimeError):
+    """Refused: a global capacity or rate limit is already exhausted. A
+    caller sees this instead of waiting indefinitely -- an unbounded wait
+    queue is itself a memory-exhaustion path, just one hop further out."""
+
+
+class ConcurrencyGate:
+    """Bounds how many callers may be inside the guarded section at once,
+    process-wide. A caller beyond `capacity` waits up to `timeout` seconds
+    for a slot to free, then is refused rather than queued indefinitely."""
+
+    def __init__(self, capacity: int, *, timeout: float) -> None:
+        self._sem = threading.BoundedSemaphore(capacity)
+        self.capacity = capacity
+        self.timeout = timeout
+
+    @contextmanager
+    def acquire(self) -> Iterator[None]:
+        if not self._sem.acquire(timeout=self.timeout):
+            raise TooBusy(
+                f"refused: {self.capacity} already in flight and no slot freed within "
+                f"{self.timeout}s"
+            )
+        try:
+            yield
+        finally:
+            self._sem.release()
+
+
+@dataclass
+class RateLimiter:
+    """A global token bucket: at most `capacity` calls may succeed in any
+    rolling `period`-second window, shared across every caller and every
+    username -- the thing a per-username backoff structurally cannot
+    provide, since a spray across many distinct usernames never repeats
+    one of them often enough for a per-username counter to see it coming.
+    """
+
+    capacity: int
+    period: float
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+    _hits: deque[float] = field(default_factory=deque)
+
+    def allow(self, *, now: float | None = None) -> bool:
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            cutoff = now - self.period
+            while self._hits and self._hits[0] < cutoff:
+                self._hits.popleft()
+            if len(self._hits) >= self.capacity:
+                return False
+            self._hits.append(now)
+            return True
+
+
+_HASH_GATE_CAPACITY = 2
+"""At most this many `scrypt` calls compute at once, process-wide --
+bounding peak memory to `_HASH_GATE_CAPACITY * 128 MiB` regardless of how
+many distinct usernames (real or nonexistent) are presented concurrently."""
+_HASH_GATE_TIMEOUT = 2.0
+"""How long a caller waits for a hashing slot before being refused. Short
+on purpose: this is a loopback desktop tool with normally at most a
+handful of concurrent sign-in attempts, so a slot should free almost
+immediately in ordinary use; a caller still waiting after two seconds is
+far more likely to be part of the spray this gate exists to stop than an
+unlucky legitimate one."""
+_HASH_GATE = ConcurrencyGate(_HASH_GATE_CAPACITY, timeout=_HASH_GATE_TIMEOUT)
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS accounts (
@@ -109,7 +192,14 @@ def _now_iso() -> str:
 
 
 def _scrypt(password: bytes, salt: bytes, *, n: int, r: int, p: int, dklen: int) -> bytes:
-    return hashlib.scrypt(password, salt=salt, n=n, r=r, p=p, maxmem=200 * 1024 * 1024, dklen=dklen)
+    """Every call -- the real hash on create/verify, and the dummy hash on
+    an unknown or inactive username alike -- goes through `_HASH_GATE`
+    first, so the 128 MiB this costs is bounded process-wide no matter how
+    many distinct usernames are presented at once."""
+    with _HASH_GATE.acquire():
+        return hashlib.scrypt(
+            password, salt=salt, n=n, r=r, p=p, maxmem=200 * 1024 * 1024, dklen=dklen
+        )
 
 
 def _normalized_password(password: bytes) -> str:
