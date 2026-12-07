@@ -7,18 +7,57 @@ exactly one of the two on any receipt this build makes.
 from __future__ import annotations
 
 import glob
+import hashlib
+import json
 import os
 import sqlite3
+import tempfile
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
+from onedoor._vendor.canonical import digest_obj
+from onedoor.guardrail import policy_loader
 from onedoor.guardrail.models import Policy, Tier
 from onedoor.store.clock import to_iso
 from onedoor.store.db import _MIGRATIONS_DIR, Database, connect
 from onedoor.studio import ratify
 
 FROZEN_NOW = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+def _v1_body(
+    *,
+    to_version: str,
+    candidate_digest: str,
+    ratified_by_session: str,
+    from_version: str | None = None,
+    backtest_digest: str | None = None,
+    kill_switch_engaged: bool = False,
+    ratified_at: str,
+) -> dict:
+    """Exactly onedoor/ratification/1's own `to_object()` shape -- no
+    `ratified_by_user` key at all, not even null, matching a real pre-0059
+    stored receipt byte for byte."""
+    return {
+        "schema": "onedoor/ratification/1",
+        "from_version": from_version,
+        "to_version": to_version,
+        "snapshot_schema": policy_loader.SNAPSHOT_SCHEMA,
+        "candidate_digest": candidate_digest,
+        "backtest_digest": backtest_digest,
+        "changes": {"added": [], "modified": []},
+        "effect_changes": {"added": [], "modified": []},
+        "kill_switch_engaged": kill_switch_engaged,
+        "ratified_by_session": ratified_by_session,
+        "ratified_at": ratified_at,
+    }
+
+
+def _sealed_v1(**kwargs) -> dict:
+    body = _v1_body(**kwargs)
+    return {**body, "ratification_digest": digest_obj(body)}
 
 
 def _policy(action_type: str = "demo.spend") -> Policy:
@@ -103,17 +142,12 @@ def test_ratifier_label_shapes() -> None:
 # --- the 0059 migration itself: old rows survive untouched -----------------------
 
 
-def test_migration_0059_preserves_existing_rows_and_adds_a_nullable_column(tmp_path) -> None:
-    """A v1-shaped store (ratified_by_session NOT NULL, no ratified_by_user
-    column at all), with a real row already in it, upgraded by the normal
-    migration runner -- the row's own stored values must not change, and
-    the new column must accept NULL for every NEW row, which the v1
-    schema's own NOT NULL constraint could never have allowed.
-    """
-    db_path = str(tmp_path / "pre_0059.db")
-    # Build a v1-shaped ratifications table directly (bypassing the ratify
-    # module entirely) so this test exercises the migration against the real
-    # OLD shape, not a shape this build's own code already changed.
+def _seed_pre_0059_store(db_path: str, sealed_receipts: list[dict]) -> None:
+    """A v1-shaped `ratifications` table (`ratified_by_session NOT NULL`, no
+    `ratified_by_user` column at all), built directly from the real
+    pre-0059 migration files -- bypassing the `ratify` module entirely, so
+    the migration under test runs against the actual old shape, never one
+    this build's own code already changed."""
     seed = sqlite3.connect(db_path)
     seed.executescript(
         "CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL);"
@@ -129,49 +163,105 @@ def test_migration_0059_preserves_existing_rows_and_adds_a_nullable_column(tmp_p
             "INSERT INTO schema_migrations (version, applied_at) VALUES (?, datetime('now'))",
             (name,),
         )
-    seed.execute(
-        "INSERT INTO ratifications (ratification_digest, from_version, to_version, "
-        "candidate_digest, backtest_digest, kill_switch_engaged, ratified_by_session, "
-        "body_json, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-        (
-            "digest-1",
-            None,
-            "version-1",
-            "candidate-1",
-            None,
-            0,
-            "desk-1",
-            '{"schema":"onedoor/ratification/1"}',
-            to_iso(FROZEN_NOW),
-        ),
-    )
+    for sealed in sealed_receipts:
+        seed.execute(
+            "INSERT INTO ratifications (ratification_digest, from_version, to_version, "
+            "candidate_digest, backtest_digest, kill_switch_engaged, ratified_by_session, "
+            "body_json, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                sealed["ratification_digest"],
+                sealed["from_version"],
+                sealed["to_version"],
+                sealed["candidate_digest"],
+                sealed["backtest_digest"],
+                int(sealed["kill_switch_engaged"]),
+                sealed["ratified_by_session"],
+                json.dumps(sealed, sort_keys=True, separators=(",", ":")),
+                sealed["ratified_at"],
+            ),
+        )
     seed.commit()
     seed.close()
 
-    # Now run the real migration runner forward, the normal way.
+
+def _all_rows_by_rowid(conn: sqlite3.Connection, columns: list[str]) -> list[tuple]:
+    cols = ", ".join(columns)
+    return [
+        tuple(row)
+        for row in conn.execute(f"SELECT rowid, {cols} FROM ratifications ORDER BY rowid")
+    ]
+
+
+def test_migration_0059_preserves_every_row_id_and_every_pre_existing_column_exactly(
+    tmp_path,
+) -> None:
+    """Two-part ask on review: row ids survive the rebuild exactly (history
+    links use them), and every pre-existing column's own stored value is
+    unchanged -- compared directly, before against after, on a real
+    pre-0059 store with three real, properly-digested rows in it, never
+    assumed from reading the migration's SQL."""
+    db_path = str(tmp_path / "pre_0059.db")
+    sealed_receipts = [
+        _sealed_v1(
+            to_version=f"version-{i}",
+            candidate_digest=f"candidate-{i}",
+            ratified_by_session=f"desk-{i}",
+            from_version=f"version-{i - 1}" if i > 1 else None,
+            ratified_at=to_iso(FROZEN_NOW),
+        )
+        for i in range(1, 4)
+    ]
+    _seed_pre_0059_store(db_path, sealed_receipts)
+
+    pre_existing_columns = [
+        "ratification_digest",
+        "from_version",
+        "to_version",
+        "candidate_digest",
+        "backtest_digest",
+        "kill_switch_engaged",
+        "ratified_by_session",
+        "body_json",
+        "created_at",
+    ]
+    before = sqlite3.connect(db_path)
+    try:
+        before_rows = _all_rows_by_rowid(before, pre_existing_columns)
+    finally:
+        before.close()
+    assert len(before_rows) == 3, "the seed itself did not land three rows"
+
+    # The real migration runner, forward, the normal way.
     Database(db_path).init()
 
-    reopened = connect(db_path)
+    after = connect(db_path)
     try:
-        row = reopened.execute(
-            "SELECT * FROM ratifications WHERE ratification_digest = 'digest-1'"
-        ).fetchone()
-        assert row["ratified_by_session"] == "desk-1", "an existing row's value must not change"
-        assert row["ratified_by_user"] is None
-        assert row["to_version"] == "version-1"
+        after_rows = _all_rows_by_rowid(after, pre_existing_columns)
+        assert after_rows == before_rows, (
+            "every pre-existing column's own value, under its own rowid, must be "
+            "byte-identical after the rebuild"
+        )
 
-        # The new column is independently nullable -- a NEW row with no
-        # declared session at all is now representable, which the v1 schema's
-        # NOT NULL constraint on ratified_by_session could never allow.
-        reopened.execute(
+        # The new column exists, independently nullable, and is NULL for every
+        # row the rebuild carried forward -- an old row never had an
+        # authenticated principal to record.
+        new_user_values = [
+            row["ratified_by_user"]
+            for row in after.execute("SELECT ratified_by_user FROM ratifications ORDER BY rowid")
+        ]
+        assert new_user_values == [None, None, None]
+
+        # And it is independently nullable for a brand-new row too -- the v1
+        # schema's own NOT NULL on ratified_by_session could never allow this.
+        after.execute(
             "INSERT INTO ratifications (ratification_digest, from_version, to_version, "
             "candidate_digest, backtest_digest, kill_switch_engaged, ratified_by_session, "
             "ratified_by_user, body_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (
-                "digest-2",
-                "version-1",
-                "version-2",
-                "candidate-2",
+                "digest-new",
+                "version-3",
+                "version-new",
+                "candidate-new",
                 None,
                 0,
                 None,
@@ -180,18 +270,69 @@ def test_migration_0059_preserves_existing_rows_and_adds_a_nullable_column(tmp_p
                 to_iso(FROZEN_NOW),
             ),
         )
-        new_row = reopened.execute(
-            "SELECT * FROM ratifications WHERE ratification_digest = 'digest-2'"
+        new_row = after.execute(
+            "SELECT * FROM ratifications WHERE ratification_digest = 'digest-new'"
         ).fetchone()
         assert new_row["ratified_by_session"] is None
         assert new_row["ratified_by_user"] == "alice"
 
         # The append-only triggers survived the rebuild.
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
-            reopened.execute(
-                "UPDATE ratifications SET to_version = 'x' WHERE ratification_digest = 'digest-1'"
+            after.execute(
+                "UPDATE ratifications SET to_version = 'x' WHERE ratification_digest = 'digest-new'"
             )
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
-            reopened.execute("DELETE FROM ratifications WHERE ratification_digest = 'digest-1'")
+            after.execute("DELETE FROM ratifications WHERE ratification_digest = 'digest-new'")
     finally:
-        reopened.close()
+        after.close()
+
+
+def test_a_v1_receipt_still_verifies_after_the_0059_rebuild(tmp_path) -> None:
+    """The single verifier (`ratify.verify_files`), run against a real
+    pre-0059 receipt's exported files, after the rebuild -- its digest
+    must still check out exactly as it did before, since the rebuild never
+    touches `body_json` at all, only the columns beside it."""
+    snapshot_bytes = b"a frozen policy snapshot, byte for byte"
+    to_version = hashlib.sha256(snapshot_bytes).hexdigest()
+    sealed = _sealed_v1(
+        to_version=to_version,
+        candidate_digest="candidate-1",
+        ratified_by_session="desk-1",
+        ratified_at=to_iso(FROZEN_NOW),
+    )
+    db_path = str(tmp_path / "pre_0059.db")
+    _seed_pre_0059_store(db_path, [sealed])
+
+    Database(db_path).init()  # the real 0059 rebuild, among whatever else is pending
+
+    out = Path(tempfile.mkdtemp())
+    receipt_path = out / "receipt.json"
+    snapshot_path = out / "snapshot.bin"
+    receipt_path.write_text(json.dumps(sealed), encoding="utf-8")
+    snapshot_path.write_bytes(snapshot_bytes)
+
+    status, message = ratify.verify_files(str(receipt_path), str(snapshot_path))
+    assert status == "verified", message
+
+
+def test_a_v2_receipt_verifies_too(conn: sqlite3.Connection, tmp_path) -> None:
+    """The same single verifier, against a real receipt this build's own
+    `ratify.ratify()` produces -- schema `onedoor/ratification/2`, an
+    authenticated `ratified_by_user` and no declared session at all."""
+    receipt = ratify.ratify(
+        conn, [_policy()], expected_version=None, ratified_by_user="alice", now=FROZEN_NOW
+    )
+    sealed = receipt.sealed()
+    assert sealed["schema"] == "onedoor/ratification/2"
+
+    snapshot = policy_loader.snapshot_for(conn, receipt.to_version)
+    assert snapshot is not None
+
+    out = Path(tempfile.mkdtemp())
+    receipt_path = out / "receipt.json"
+    snapshot_path = out / "snapshot.bin"
+    receipt_path.write_text(json.dumps(sealed), encoding="utf-8")
+    snapshot_path.write_bytes(snapshot.encode("utf-8") if isinstance(snapshot, str) else snapshot)
+
+    status, message = ratify.verify_files(str(receipt_path), str(snapshot_path))
+    assert status == "verified", message
