@@ -7,6 +7,21 @@ not in this repository.
 
 ## 0.14.0 — TBD (date set at release)
 
+### Breaking: read-only (tier 0) policies now honour `dry_run`
+
+**Who is affected:** anyone with a policy at tier 0 (OBSERVE) that has never
+set `dry_run: false`. Under 0.13.2 and every earlier release, such a policy
+ran its read for real regardless of `dry_run` -- tier 0 never checked the
+flag at all. From 0.14.0 it is checked, the same as every other tier
+already was, so that policy now rehearses instead of actually reading.
+
+**The fix:** set `dry_run: false` on any tier-0 policy you intend to keep
+reading for real. `python -m onedoor.dry_run_observers --db <path>` (or
+`--pack <name>`) lists exactly which of your policies still need it before
+you upgrade; onedoor itself now warns, by name, at start-up (the service,
+the MCP gateway, the LangChain middleware, and anyone loading a policy file
+as a library all share the one check).
+
 ### Security
 
 - security fix: ledger signature verification
