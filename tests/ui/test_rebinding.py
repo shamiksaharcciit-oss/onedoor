@@ -94,3 +94,77 @@ def test_a_get_needs_no_origin_at_all() -> None:
     r = client.get("/ping", headers={"host": f"127.0.0.1:{PORT}"})
     assert r.status_code == 200
     assert "origin" not in r.request.headers
+
+
+# --- require_origin=False: the bearer-key service's own, looser rule ---------
+
+
+def _app_require_origin_false() -> FastAPI:
+    """The service's own wiring (`onedoor.ui._service_entry`): Host is
+    still checked unconditionally, but a MISSING Origin on a
+    state-changing request is let through -- curl, an SDK, an agent never
+    send one. A PRESENT, mismatched Origin is still refused either way."""
+    app = FastAPI()
+
+    @app.post("/write")
+    def write() -> dict[str, bool]:
+        return {"ok": True}
+
+    install_rebinding_guard(app, port=PORT, require_origin=False)
+    return app
+
+
+def test_require_origin_false_a_missing_origin_passes() -> None:
+    """The exact case design note 014 slice 8's own review caught: a
+    valid bearer-key POST with no Origin header at all must not be
+    refused under `onedoor ui`'s service child."""
+    client = TestClient(_app_require_origin_false())
+    r = client.post("/write", headers={"host": f"127.0.0.1:{PORT}"})
+    assert r.status_code == 200
+
+
+def test_require_origin_false_a_mismatched_origin_is_still_refused() -> None:
+    """Looser on absence, never on a forged value -- a present Origin
+    still has to match, exactly as it does when require_origin=True."""
+    client = TestClient(_app_require_origin_false())
+    r = client.post(
+        "/write",
+        headers={"host": f"127.0.0.1:{PORT}", "origin": "http://attacker.example"},
+    )
+    assert r.status_code == 400
+
+
+def test_require_origin_false_a_matching_origin_still_passes() -> None:
+    client = TestClient(_app_require_origin_false())
+    r = client.post(
+        "/write",
+        headers={"host": f"127.0.0.1:{PORT}", "origin": f"http://127.0.0.1:{PORT}"},
+    )
+    assert r.status_code == 200
+
+
+def test_require_origin_false_a_forged_host_is_still_refused() -> None:
+    """require_origin changes only what an absent Origin means -- Host is
+    unconditional, with or without it."""
+    client = TestClient(_app_require_origin_false())
+    r = client.post(
+        "/write",
+        headers={"host": "evil.example", "origin": f"http://127.0.0.1:{PORT}"},
+    )
+    assert r.status_code == 400
+
+
+def test_require_origin_true_is_still_the_default() -> None:
+    """A caller that never heard of this parameter (every pre-slice-8
+    call site except `_service_entry`) keeps today's stricter behavior
+    unchanged."""
+    app = FastAPI()
+
+    @app.post("/write")
+    def write() -> dict[str, bool]:
+        return {"ok": True}
+
+    install_rebinding_guard(app, port=PORT)
+    client = TestClient(app)
+    r = client.post("/write", headers={"host": f"127.0.0.1:{PORT}"})
+    assert r.status_code == 400

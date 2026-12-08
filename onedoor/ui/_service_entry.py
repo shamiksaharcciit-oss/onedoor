@@ -24,7 +24,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     app = create_app(db_path=args.db, policies=args.policies, key_store_db=args.key_store_db)
-    install_rebinding_guard(app, port=args.port)
+    # require_origin=False: this is the bearer-key service, reached by
+    # curl, an SDK, an agent -- none of which legitimately send an Origin
+    # header at all. Host is still checked unconditionally, and a
+    # PRESENT, mismatched Origin is still refused; only an absent one is
+    # let through (onedoor/ui/rebinding.py's own module docstring).
+    install_rebinding_guard(app, port=args.port, require_origin=False)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0
 
