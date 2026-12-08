@@ -7,6 +7,8 @@ route included, at the same role as its replacement.
 
 from __future__ import annotations
 
+import sqlite3
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -33,19 +35,29 @@ def _app(tmp_path):
         setup_code=SetupCode.generate(),
         sessions=sessions,
     )
-    install_role_gate(app, port=PORT, sessions=sessions)
-    return app, state, sessions
+    install_role_gate(app, port=PORT, sessions=sessions, accounts_store=accounts_store)
+    return app, state, sessions, accounts_store
 
 
-def _signed_in_client(app: FastAPI, sessions: SessionStore, *, role: str) -> TestClient:
+def _signed_in_client(
+    app: FastAPI, sessions: SessionStore, accounts_store: AccountStore, *, role: str
+) -> TestClient:
+    """Found on review: role_gate now re-reads the account behind every
+    session rather than trusting `Session.role` -- a session minted
+    directly, as every test here does to skip a real sign-in, needs a
+    real, active, same-role account behind it too, or role_gate would
+    treat it as a session whose account vanished and drop it."""
+    username = f"a-{role}"
+    if accounts_store.get(username) is None:
+        accounts_store.create(username, b"a-twelve-char-password", role=role, actor="test")
     client = TestClient(app)
-    session = sessions.create(username=f"a-{role}", role=role)
+    session = sessions.create(username=username, role=role)
     client.cookies.set(SESSION_COOKIE, session.session_id)
     return client
 
 
 def test_unauthenticated_get_to_a_viewer_route_redirects_to_signin(tmp_path) -> None:
-    app, state, _sessions = _app(tmp_path)
+    app, state, _sessions, _accounts_store = _app(tmp_path)
     try:
         client = TestClient(app)
         resp = client.get("/drafts", follow_redirects=False)
@@ -56,7 +68,7 @@ def test_unauthenticated_get_to_a_viewer_route_redirects_to_signin(tmp_path) -> 
 
 
 def test_unauthenticated_post_to_an_admin_route_is_refused_401(tmp_path) -> None:
-    app, state, _sessions = _app(tmp_path)
+    app, state, _sessions, _accounts_store = _app(tmp_path)
     try:
         client = TestClient(app)
         resp = client.post("/drafts", data={"title": "x"})
@@ -66,9 +78,9 @@ def test_unauthenticated_post_to_an_admin_route_is_refused_401(tmp_path) -> None
 
 
 def test_a_viewer_session_may_read_but_not_author_a_draft(tmp_path) -> None:
-    app, state, sessions = _app(tmp_path)
+    app, state, sessions, accounts_store = _app(tmp_path)
     try:
-        client = _signed_in_client(app, sessions, role="viewer")
+        client = _signed_in_client(app, sessions, accounts_store, role="viewer")
         assert client.get("/drafts").status_code == 200
         resp = client.post("/drafts", data={"title": "x"})
         assert resp.status_code == 403
@@ -77,9 +89,9 @@ def test_a_viewer_session_may_read_but_not_author_a_draft(tmp_path) -> None:
 
 
 def test_an_operator_session_may_ratify_but_not_author_a_draft(tmp_path) -> None:
-    app, state, sessions = _app(tmp_path)
+    app, state, sessions, accounts_store = _app(tmp_path)
     try:
-        client = _signed_in_client(app, sessions, role="operator")
+        client = _signed_in_client(app, sessions, accounts_store, role="operator")
         resp = client.post("/drafts", data={"title": "x"})
         assert resp.status_code == 403
 
@@ -93,9 +105,9 @@ def test_an_operator_session_may_ratify_but_not_author_a_draft(tmp_path) -> None
 
 
 def test_an_admin_session_may_author_and_also_reaches_operator_and_viewer_routes(tmp_path) -> None:
-    app, state, sessions = _app(tmp_path)
+    app, state, sessions, accounts_store = _app(tmp_path)
     try:
-        client = _signed_in_client(app, sessions, role="admin")
+        client = _signed_in_client(app, sessions, accounts_store, role="admin")
         assert client.get("/drafts").status_code == 200
         assert client.post("/drafts", data={"title": "x"}).status_code in (200, 303)
         ratify_resp = client.post("/drafts/nonexistent-draft/ratify")
@@ -105,7 +117,7 @@ def test_an_admin_session_may_author_and_also_reaches_operator_and_viewer_routes
 
 
 def test_public_routes_stay_reachable_regardless_of_session(tmp_path) -> None:
-    app, state, _sessions = _app(tmp_path)
+    app, state, _sessions, _accounts_store = _app(tmp_path)
     try:
         client = TestClient(app)
         assert client.get("/signin").status_code == 200
@@ -114,15 +126,15 @@ def test_public_routes_stay_reachable_regardless_of_session(tmp_path) -> None:
 
 
 def test_the_legacy_ratify_route_enforces_the_same_role_as_its_replacement(tmp_path) -> None:
-    app, state, sessions = _app(tmp_path)
+    app, state, sessions, accounts_store = _app(tmp_path)
     try:
-        viewer = _signed_in_client(app, sessions, role="viewer")
+        viewer = _signed_in_client(app, sessions, accounts_store, role="viewer")
         legacy_as_viewer = viewer.post("/draft/nonexistent-draft/ratify", params={"session": "x"})
         modern_as_viewer = viewer.post("/drafts/nonexistent-draft/ratify")
         assert legacy_as_viewer.status_code == 403
         assert modern_as_viewer.status_code == 403
 
-        operator = _signed_in_client(app, sessions, role="operator")
+        operator = _signed_in_client(app, sessions, accounts_store, role="operator")
         legacy_as_operator = operator.post(
             "/draft/nonexistent-draft/ratify", params={"session": "x"}
         )
@@ -141,15 +153,57 @@ def test_an_unmapped_route_fails_closed_with_500_not_open(tmp_path) -> None:
     guards that separately)."""
     app = FastAPI()
     sessions = SessionStore()
+    # Never queried: the unmapped-route path returns 500 before any
+    # session/account lookup runs at all, so a schema-less in-memory
+    # connection is enough to satisfy the now-required parameter.
+    accounts_store = AccountStore(sqlite3.connect(":memory:"))
 
     @app.get("/not-in-the-table")
     def _unmapped() -> dict[str, bool]:
         return {"reached": True}
 
-    install_role_gate(app, port=PORT, sessions=sessions)
+    install_role_gate(app, port=PORT, sessions=sessions, accounts_store=accounts_store)
     client = TestClient(app)
     resp = client.get("/not-in-the-table")
     assert resp.status_code == 500
+
+
+def test_a_deactivated_accounts_session_is_dropped_on_its_very_next_request(tmp_path) -> None:
+    """Review ask: role_gate re-reads the account on every request --
+    before this fix, a session cached `role` at sign-in time and nothing
+    after that moment ever revisited it, so a deactivated account's
+    existing session kept working until it aged out on its own."""
+    app, state, sessions, accounts_store = _app(tmp_path)
+    try:
+        client = _signed_in_client(app, sessions, accounts_store, role="viewer")
+        assert client.get("/drafts").status_code == 200
+
+        accounts_store.deactivate("a-viewer", actor="test")
+
+        resp = client.get("/drafts", follow_redirects=False)
+        assert resp.status_code == 303
+        assert resp.headers["location"] == "/signin"
+    finally:
+        state.close()
+
+
+def test_role_gate_enforces_the_stores_role_not_the_sessions_cached_one(tmp_path) -> None:
+    """Review ask: the role enforced comes from `AccountStore`, not from
+    `Session.role` -- a role change made through the key-management
+    screen (or the CLI) takes effect on the very next request against an
+    EXISTING session, never requiring a fresh sign-in first."""
+    app, state, sessions, accounts_store = _app(tmp_path)
+    try:
+        client = _signed_in_client(app, sessions, accounts_store, role="viewer")
+        resp = client.post("/drafts", data={"title": "x"})
+        assert resp.status_code == 403
+
+        accounts_store.set_role("a-viewer", "admin", actor="test")
+
+        resp = client.post("/drafts", data={"title": "x"})
+        assert resp.status_code in (200, 303)
+    finally:
+        state.close()
 
 
 def test_both_gates_together_redirect_to_setup_not_signin_before_any_account_exists(
@@ -176,7 +230,7 @@ def test_both_gates_together_redirect_to_setup_not_signin_before_any_account_exi
         )
         # Same order _ux_entry.py uses, and in the same place in the file --
         # not incidental to getting this test to pass.
-        install_role_gate(app, port=PORT, sessions=sessions)
+        install_role_gate(app, port=PORT, sessions=sessions, accounts_store=accounts_store)
         install_pre_setup_gate(app, accounts_store=accounts_store)
 
         client = TestClient(app)

@@ -33,12 +33,14 @@ def main(argv: list[str] | None = None) -> int:
 
     import uvicorn
 
-    from onedoor.accounts import AccountStore, SetupCode
+    from onedoor.accounts import AccountStore, RateLimiter, SetupCode
     from onedoor.service import keys as key_fingerprint
     from onedoor.service.key_store import KeyStore
     from onedoor.service.key_store import open_store as open_key_store
     from onedoor.studio.server import create_app, open_state, require_loopback
     from onedoor.ui.auth import install_auth_routes, install_pre_setup_gate
+    from onedoor.ui.backoff import Backoff
+    from onedoor.ui.cache_control import install_no_store_headers
     from onedoor.ui.key_routes import install_key_routes
     from onedoor.ui.killswitch_routes import install_killswitch_routes
     from onedoor.ui.rebinding import install_rebinding_guard
@@ -79,6 +81,17 @@ def main(argv: list[str] | None = None) -> int:
             )
 
         sessions = SessionStore()
+        # Shared across every password check this process makes outside of
+        # `/signin` itself -- step-up on the key-management screen and on
+        # the kill-switch engage control. Found missing entirely on review:
+        # neither screen throttled its own step-up check at all, the one
+        # password-guessing surface in this process with no defense. ONE
+        # global `RateLimiter` (a spray across many distinct usernames) and
+        # ONE per-username `Backoff` (repeated guessing against one),
+        # shared by both routers below rather than each getting its own,
+        # independent budget.
+        rate_limiter = RateLimiter(capacity=20, period=1.0)
+        step_up_backoff = Backoff()
         app = create_app(state)
         install_auth_routes(
             app,
@@ -98,7 +111,12 @@ def main(argv: list[str] | None = None) -> int:
         # (outermost, running before either -- the Host/Origin check is the
         # most fundamental boundary and should see every request first).
         install_key_routes(
-            app, accounts_store=accounts_store, key_store=key_store, audit_conn=state.studio
+            app,
+            accounts_store=accounts_store,
+            key_store=key_store,
+            audit_conn=state.studio,
+            rate_limiter=rate_limiter,
+            step_up_backoff=step_up_backoff,
         )
         # The engage-only kill-switch credential (slice 8): read from THIS
         # process's own environment, never from a CLI argument -- the same
@@ -115,10 +133,17 @@ def main(argv: list[str] | None = None) -> int:
             accounts_store=accounts_store,
             service_base_url=f"http://{args.service_host}:{args.service_port}",
             engage_key=engage_key,
+            rate_limiter=rate_limiter,
+            step_up_backoff=step_up_backoff,
         )
-        install_role_gate(app, port=args.port, sessions=sessions)
+        install_role_gate(app, port=args.port, sessions=sessions, accounts_store=accounts_store)
         install_pre_setup_gate(app, accounts_store=accounts_store)
         install_rebinding_guard(app, port=args.port)
+        # Outermost of all: every response, success or refusal, gets
+        # `Cache-Control: no-store` -- found on review, nothing set it at
+        # all, and this screen's raw key reveal and every form's CSRF token
+        # both went out with no cache directive.
+        install_no_store_headers(app)
         uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     finally:
         key_store_conn.close()

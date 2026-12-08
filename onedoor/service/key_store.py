@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import secrets
 import sqlite3
+import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -95,6 +96,17 @@ class KeyStore:
     def __init__(self, conn: sqlite3.Connection, *, secret: bytes) -> None:
         self._conn = conn
         self._secret = secret
+        # Found on review: `check()` is the one method of this class a real
+        # request path calls -- `onedoor.service.app.require_kill_switch_key`,
+        # under FastAPI's threadpool, concurrently, against this ONE shared
+        # `sqlite3.Connection` (opened `check_same_thread=False` so more than
+        # one thread may use it at all). The sqlite3 docs are explicit that
+        # sharing one connection across threads is the caller's job to
+        # serialize, never implicit -- this class's other methods
+        # (create/rotate/revoke) are reached only through the key-management
+        # screen's own step-up gate, one admin at a time in practice, so only
+        # `check()` gets its own lock here.
+        self._check_lock = threading.Lock()
 
     def list_all(self) -> list[StoredKey]:
         return [
@@ -113,10 +125,11 @@ class KeyStore:
         store. Reads the store fresh every call -- no caching, which is
         what makes a revocation effective on the very next request."""
         hash_hex = keys.verification_hash(raw_key, self._secret)
-        row = self._conn.execute(
-            "SELECT 1 FROM service_keys WHERE hash_hex = ? AND role = ? AND revoked_at IS NULL",
-            (hash_hex, role),
-        ).fetchone()
+        with self._check_lock:
+            row = self._conn.execute(
+                "SELECT 1 FROM service_keys WHERE hash_hex = ? AND role = ? AND revoked_at IS NULL",
+                (hash_hex, role),
+            ).fetchone()
         return row is not None
 
     def insert_new_key(self, *, role: str, label: str) -> tuple[StoredKey, str]:

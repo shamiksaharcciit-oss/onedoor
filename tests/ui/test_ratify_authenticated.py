@@ -35,6 +35,8 @@ def _app_and_state(tmp_path):
         ),
     )
     accounts_store = AccountStore(state.studio)
+    accounts_store.create("alice", b"alices-password-12-chars", role="admin", actor="setup")
+    accounts_store.create("bob", b"bobs-password-also-12-chars", role="operator", actor="setup")
     sessions = SessionStore()
     app = server.create_app(state)
     install_auth_routes(
@@ -44,7 +46,7 @@ def _app_and_state(tmp_path):
         setup_code=SetupCode.generate(),
         sessions=sessions,
     )
-    install_role_gate(app, port=PORT, sessions=sessions)
+    install_role_gate(app, port=PORT, sessions=sessions, accounts_store=accounts_store)
     return app, state, sessions
 
 

@@ -315,6 +315,102 @@ def test_a_v1_receipt_still_verifies_after_the_0059_rebuild(tmp_path) -> None:
     assert status == "verified", message
 
 
+def _sqlite_master_entries(conn: sqlite3.Connection, *, tbl_name: str) -> list[tuple]:
+    """`(type, name, sql)` for every index and trigger attached to
+    `tbl_name`, in a stable order -- never the table's own row (its `sql`
+    is EXPECTED to change, the CHECK constraint is the whole point of this
+    migration's amendment), and never `sqlite_autoindex_*` rows a PRIMARY
+    KEY declares implicitly, which carry no `sql` at all and are not what
+    this migration's own explicit `CREATE INDEX`/`CREATE TRIGGER`
+    statements are being checked against."""
+    return sorted(
+        conn.execute(
+            "SELECT type, name, sql FROM sqlite_master "
+            "WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL",
+            (tbl_name,),
+        ).fetchall()
+    )
+
+
+def test_migration_0059_preserves_the_ratifications_indexes_and_triggers_unchanged(
+    tmp_path,
+) -> None:
+    """Review ask: confirm the table-rebuild migration carries the index
+    and both triggers forward byte-for-byte, by `sqlite_master`, never
+    assumed from reading the migration's own SQL."""
+    db_path = str(tmp_path / "pre_0059.db")
+    _seed_pre_0059_store(db_path, [])
+
+    before = sqlite3.connect(db_path)
+    try:
+        before_entries = _sqlite_master_entries(before, tbl_name="ratifications")
+    finally:
+        before.close()
+    assert before_entries, "the seed itself carried no index/trigger to compare"
+
+    migration_sql = (_MIGRATIONS_DIR / "0059_ratification_authenticated_principal.sql").read_text(
+        encoding="utf-8"
+    )
+    after = sqlite3.connect(db_path)
+    try:
+        after.executescript(migration_sql)
+        after_entries = _sqlite_master_entries(after, tbl_name="ratifications")
+    finally:
+        after.close()
+
+    assert after_entries == before_entries
+
+
+def test_migration_0059_check_constraint_refuses_both_and_neither_set(tmp_path) -> None:
+    """Review ask: the XOR CHECK belongs to the table itself, not only to
+    `ratify.ratify()`'s own Python-side guard -- proven here by writing
+    straight through `sqlite3`, bypassing that module entirely."""
+    db_path = str(tmp_path / "pre_0059.db")
+    _seed_pre_0059_store(db_path, [])
+    Database(db_path).init()
+    conn = connect(db_path)
+    try:
+        insert = (
+            "INSERT INTO ratifications (ratification_digest, from_version, to_version, "
+            "candidate_digest, backtest_digest, kill_switch_engaged, ratified_by_session, "
+            "ratified_by_user, body_json, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)"
+        )
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            conn.execute(
+                insert,
+                (
+                    "digest-both",
+                    None,
+                    "version-both",
+                    "candidate-both",
+                    None,
+                    0,
+                    "desk-1",
+                    "alice",
+                    "{}",
+                    to_iso(FROZEN_NOW),
+                ),
+            )
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            conn.execute(
+                insert,
+                (
+                    "digest-neither",
+                    None,
+                    "version-neither",
+                    "candidate-neither",
+                    None,
+                    0,
+                    None,
+                    None,
+                    "{}",
+                    to_iso(FROZEN_NOW),
+                ),
+            )
+    finally:
+        conn.close()
+
+
 def test_a_v2_receipt_verifies_too(conn: sqlite3.Connection, tmp_path) -> None:
     """The same single verifier, against a real receipt this build's own
     `ratify.ratify()` produces -- schema `onedoor/ratification/2`, an

@@ -46,6 +46,58 @@ def test_a_created_key_checks_true_for_its_own_role(store: KeyStore) -> None:
     assert store.check(raw_key, role="admin") is False
 
 
+def test_check_serializes_access_to_the_shared_connection(tmp_path) -> None:
+    """Review ask: lock around `check()`'s shared connection -- it is the
+    one method a real request path calls concurrently, under FastAPI's
+    threadpool, against ONE `sqlite3.Connection` opened
+    `check_same_thread=False` (as `_service_entry.py` really opens it).
+    Proven deterministically, the same shape
+    `tests/integrations/test_langchain_middleware_ref_status_lock.py`
+    already uses for an analogous shared-connection lock: one thread holds
+    `check()`'s own lock with a controllable delay, and a second thread's
+    `check()` call must block for exactly that long, never racing past it.
+    """
+    import threading
+    import time
+
+    conn = key_store.open_store(str(tmp_path / "keys.db"), check_same_thread=False)
+    try:
+        store = KeyStore(conn, secret=b"test-secret-not-for-real-use")
+        _stored, raw_key = store.insert_new_key(role="decide", label="ci-runner")
+
+        order: list[str] = []
+        release_at = threading.Event()
+
+        def _holder() -> None:
+            with store._check_lock:
+                order.append("holder-acquired")
+                release_at.wait(timeout=2.0)
+                order.append("holder-released")
+
+        holder = threading.Thread(target=_holder)
+        holder.start()
+        deadline = time.monotonic() + 2.0
+        while "holder-acquired" not in order and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert order == ["holder-acquired"]
+
+        def _checker() -> None:
+            store.check(raw_key, role="decide")
+            order.append("checker-done")
+
+        checker = threading.Thread(target=_checker)
+        checker.start()
+        time.sleep(0.1)
+        assert order == ["holder-acquired"], "check() must block while the lock is already held"
+
+        release_at.set()
+        holder.join(timeout=2.0)
+        checker.join(timeout=2.0)
+        assert order == ["holder-acquired", "holder-released", "checker-done"]
+    finally:
+        conn.close()
+
+
 def test_the_raw_key_is_never_stored(store: KeyStore, conn: sqlite3.Connection) -> None:
     stored, raw_key = store.insert_new_key(role="decide", label="ci-runner")
     row = conn.execute(

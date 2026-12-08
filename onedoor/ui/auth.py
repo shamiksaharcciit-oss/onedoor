@@ -26,7 +26,14 @@ import secrets
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs
 
-from onedoor.accounts import AccountError, AccountStore, RateLimiter, SetupCode, TooBusy
+from onedoor.accounts import (
+    AccountError,
+    AccountStore,
+    RateLimiter,
+    SetupCode,
+    TooBusy,
+    validate_new_account,
+)
 from onedoor.ui.backoff import Backoff
 from onedoor.ui.cookies import (
     clear_auth_cookie,
@@ -34,6 +41,7 @@ from onedoor.ui.cookies import (
     session_cookie_name,
     set_auth_cookie,
 )
+from onedoor.ui.csrf import csrf_matches
 from onedoor.ui.sessions import Session, SessionStore
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, not at runtime
@@ -186,7 +194,7 @@ def install_auth_routes(
             )
         fields = _parse_form(await request.body())
         cookie_csrf = request.cookies.get(csrf_cookie)
-        if not cookie_csrf or fields.get("csrf_token") != cookie_csrf:
+        if not csrf_matches(fields.get("csrf_token"), cookie_csrf):
             return HTMLResponse(
                 content=_page(
                     "onedoor setup", _error_html("the form expired; reload and try again")
@@ -196,6 +204,18 @@ def install_auth_routes(
         code = fields.get("code", "")
         username = fields.get("username", "")
         password = fields.get("password", "").encode("utf-8")
+        # Validated BEFORE the one-time code is consumed -- found on review: a
+        # bad username or password used to burn a correct code anyway (the
+        # code was consumed, then `accounts_store.create` below refused), so a
+        # legitimate operator with one typo had no code left and had to
+        # restart `onedoor ui` for a fresh one. Validating first means a
+        # rejected password never costs the code at all.
+        try:
+            validate_new_account(username, password)
+        except AccountError as exc:
+            return HTMLResponse(
+                content=_page("onedoor setup", _error_html(str(exc))), status_code=400
+            )
         if not setup_code.consume(code):
             setup_backoff.record_failure(SETUP_BACKOFF_KEY)
             return HTMLResponse(
@@ -251,7 +271,7 @@ def install_auth_routes(
             )
         fields = _parse_form(await request.body())
         cookie_csrf = request.cookies.get(csrf_cookie)
-        if not cookie_csrf or fields.get("csrf_token") != cookie_csrf:
+        if not csrf_matches(fields.get("csrf_token"), cookie_csrf):
             return HTMLResponse(
                 content=_page(
                     "onedoor sign-in", _error_html("the form expired; reload and try again")
@@ -294,7 +314,7 @@ def install_auth_routes(
         session = _current_session(request)
         if session is not None:
             fields = _parse_form(await request.body())
-            if fields.get("csrf_token") == session.csrf_token:
+            if csrf_matches(fields.get("csrf_token"), session.csrf_token):
                 sessions.remove(session.session_id)
         response = RedirectResponse(url="/signin", status_code=303)
         clear_auth_cookie(response, session_cookie)

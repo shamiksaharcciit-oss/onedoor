@@ -20,6 +20,14 @@ replaced. This key authenticates on the service for exactly one (route,
 parameter) pair, `POST /v1/killswitch` with `engaged: true` -- see
 `onedoor/service/app.py`'s own `require_kill_switch_key`.
 
+This process refuses a non-loopback `--host`/`--service-host` outright,
+before spawning anything (`onedoor.studio.server.require_loopback`) --
+found missing entirely on review. 0.14 is loopback-only; a non-browser
+client that could reach a non-loopback bind can simply send whatever
+`Host` header `onedoor.ui.rebinding`'s own guard wants to see, since
+that guard's defense assumes the bind itself is already unreachable
+from anywhere a forged header could come from.
+
 This process also migrates the enforcer db exactly once, synchronously,
 before spawning either child. The service and Studio both bring up their
 own enforcer db when run standalone, and starting both at once against the
@@ -118,6 +126,25 @@ def run_ui(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8787, help="the UX listener")
     parser.add_argument("--no-browser", action="store_true", help="print the URL; never open one")
     args = parser.parse_args(argv)
+
+    # Loopback-only, both listeners, refused before either child spawns --
+    # found missing entirely on review. `_ux_entry.py` already calls
+    # `require_loopback` on its OWN `--host` once it is already running as
+    # a subprocess, but `_service_entry.py` never has, and this process
+    # never checked either argument itself before spawning anything. 0.14
+    # is loopback-only (design note 014, section 4); a non-browser client
+    # that can reach a non-loopback bind can simply send whatever `Host`
+    # header the rebinding guard wants to see, since that guard's whole
+    # defense depends on the bind already being unreachable from anywhere
+    # the forged header could be sent from.
+    from onedoor.studio.server import BindRefused, require_loopback
+
+    try:
+        require_loopback(args.host)
+        require_loopback(args.service_host)
+    except BindRefused as exc:
+        print(f"onedoor ui: {exc}", file=sys.stderr)
+        return 2
 
     _ensure_enforcer_migrated(args.db)
 

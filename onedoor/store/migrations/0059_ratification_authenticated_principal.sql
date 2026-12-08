@@ -14,6 +14,14 @@
 -- independently-nullable column; an old row gets NULL in it, exactly as
 -- absent as it has always truthfully been.
 
+-- Found on review: exactly one of the two columns must be set, on every
+-- row -- `onedoor.studio.ratify.ratify()` already refuses both-set and
+-- neither-set with a `TypeError` before this table is ever reached, but
+-- that is Python-side defense only. Any other write path (there is
+-- exactly one meant to exist, but the table itself did not say so) could
+-- otherwise insert a row this schema never should have allowed. `(a IS
+-- NULL) <> (b IS NULL)` is exactly XOR over the two booleans SQLite
+-- evaluates `IS NULL` to (0 or 1): true when exactly one side is NULL.
 CREATE TABLE ratifications_0059_rebuild (
     ratification_digest TEXT PRIMARY KEY,
     from_version        TEXT,
@@ -24,7 +32,8 @@ CREATE TABLE ratifications_0059_rebuild (
     ratified_by_session TEXT,
     ratified_by_user    TEXT,
     body_json           TEXT NOT NULL,
-    created_at          TEXT NOT NULL
+    created_at          TEXT NOT NULL,
+    CHECK ((ratified_by_session IS NULL) <> (ratified_by_user IS NULL))
 );
 
 INSERT INTO ratifications_0059_rebuild (

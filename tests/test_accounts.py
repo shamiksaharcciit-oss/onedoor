@@ -145,6 +145,35 @@ def test_password_length_is_characters_after_nfc_not_bytes(store: AccountStore) 
     assert store.verify_password("bob", twelve) is not None
 
 
+def test_a_password_verifies_the_same_whether_typed_nfc_or_nfd(store: AccountStore) -> None:
+    """Review ask: hash the NFC-normalized password's UTF-8 bytes, not the
+    raw ones. Before this fix, `create`/`reset_password` validated the
+    password as NFC (`_normalized_password`) but then hashed the
+    ORIGINAL, pre-normalization bytes anyway -- so a password created in
+    one Unicode normalization form never verified when typed in the
+    other, even though both are the same password by any ordinary
+    definition. `"\\u00e9"` is the single, precomposed NFC code point for
+    "e with an acute accent"; `"e\\u0301"` is the same character
+    decomposed into "e" plus a combining acute accent, NFD -- different
+    code points, same rendered password, and a real difference a
+    keyboard layout or input method can actually produce."""
+    nfc_password = ("é" * 12).encode("utf-8")
+    nfd_password = ("é" * 12).encode("utf-8")
+    assert nfc_password != nfd_password
+
+    store.create("alice", nfc_password, role="admin", actor="cli")
+    assert store.verify_password("alice", nfd_password) is not None
+    assert store.verify_password("alice", nfc_password) is not None
+
+
+def test_reset_password_also_hashes_the_nfc_normalized_form(store: AccountStore) -> None:
+    nfc_password = ("é" * 12).encode("utf-8")
+    nfd_password = ("é" * 12).encode("utf-8")
+    store.create("alice", b"the-original-password12", role="admin", actor="cli")
+    store.reset_password("alice", nfc_password, actor="cli")
+    assert store.verify_password("alice", nfd_password) is not None
+
+
 def test_any_exist_is_false_until_the_first_account_then_true(store: AccountStore) -> None:
     assert store.any_exist() is False
     store.create("alice", b"correct horse battery staple", role="admin", actor="cli")

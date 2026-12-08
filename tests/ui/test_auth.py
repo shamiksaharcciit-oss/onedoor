@@ -149,6 +149,79 @@ def test_setup_is_one_time_a_second_account_is_refused_once_one_exists(
     assert resp.headers["location"] == "/signin"
 
 
+def test_setup_with_a_bad_password_does_not_burn_the_code(accounts_store, setup_code) -> None:
+    """Review ask: a rejected password must not burn the code. Before this
+    fix, `setup_submit` consumed the one-time code BEFORE validating the
+    username/password, so a single typo cost the operator their only
+    code and forced a restart of `onedoor ui` for a fresh one."""
+    client = TestClient(_bare_app(accounts_store, setup_code))
+    page = client.get("/setup")
+    token = _extract_csrf(page.text)
+
+    bad = client.post(
+        "/setup",
+        data={
+            "csrf_token": token,
+            "code": setup_code.code,
+            "username": "alice",
+            "password": "too-short",
+        },
+    )
+    assert bad.status_code == 400
+    assert accounts_store.get("alice") is None
+    assert setup_code.expired() is False
+
+    page = client.get("/setup")
+    token = _extract_csrf(page.text)
+    good = client.post(
+        "/setup",
+        data={
+            "csrf_token": token,
+            "code": setup_code.code,
+            "username": "alice",
+            "password": "correct horse battery staple",
+        },
+        follow_redirects=False,
+    )
+    assert good.status_code == 303
+    assert accounts_store.get("alice") is not None
+
+
+def test_setup_with_a_bad_username_does_not_burn_the_code_either(
+    accounts_store, setup_code
+) -> None:
+    client = TestClient(_bare_app(accounts_store, setup_code))
+    page = client.get("/setup")
+    token = _extract_csrf(page.text)
+
+    bad = client.post(
+        "/setup",
+        data={
+            "csrf_token": token,
+            "code": setup_code.code,
+            "username": "Not Valid!",
+            "password": "correct horse battery staple",
+        },
+    )
+    assert bad.status_code == 400
+    assert accounts_store.get("alice") is None
+
+    page = client.get("/setup")
+    token = _extract_csrf(page.text)
+    good = client.post(
+        "/setup",
+        data={
+            "csrf_token": token,
+            "code": setup_code.code,
+            "username": "alice",
+            "password": "correct horse battery staple",
+        },
+        follow_redirects=False,
+    )
+    assert good.status_code == 303
+    assert accounts_store.get("alice") is not None
+
+
 # --- /signin -------------------------------------------------------------------------
 
 

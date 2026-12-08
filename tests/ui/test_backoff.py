@@ -49,3 +49,35 @@ def test_different_keys_are_independent() -> None:
     backoff.record_failure("alice", now=0.0)
     assert backoff.ready("alice", now=0.0) is False
     assert backoff.ready("bob", now=0.0) is True
+
+
+# --- cap/prune (review ask) ------------------------------------------------------
+
+
+def test_tracked_keys_never_exceed_the_cap() -> None:
+    """Review ask: cap/prune the per-key dicts -- found unbounded before
+    this fix, growing by one entry for every DISTINCT key ever presented
+    (including a username that does not exist), with nothing ever
+    shrinking either dict except a key's own eventual `record_success`."""
+    backoff = Backoff(cap_seconds=60.0, max_tracked_keys=10)
+    for i in range(50):
+        backoff.record_failure(f"key-{i}", now=0.0)
+    assert len(backoff._failures) <= 10
+    assert len(backoff._next_allowed_at) <= 10
+
+
+def test_an_expired_entry_is_pruned_before_a_still_active_one_is_evicted() -> None:
+    backoff = Backoff(cap_seconds=1.0, max_tracked_keys=3)
+    backoff.record_failure("expires-soon", now=0.0)  # ready again at t=1.0
+    backoff.record_failure("stays-active", now=100.0)  # ready again at t=101.0
+    backoff.record_failure("second-key", now=2.0)  # ready again at t=3.0
+    assert len(backoff._failures) == 3
+
+    # At the cap: "expires-soon" is already past its own ready time (t=1.0 <
+    # "now"=2.0) -- pruning it, not evicting "stays-active" (still active),
+    # must be enough to make room.
+    backoff.record_failure("fourth-key", now=2.0)
+    assert "expires-soon" not in backoff._failures
+    assert "stays-active" in backoff._failures
+    assert len(backoff._failures) <= 3
+    assert len(backoff._next_allowed_at) <= 3

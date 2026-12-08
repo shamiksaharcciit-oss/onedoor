@@ -223,6 +223,40 @@ def _normalized_password(password: bytes) -> str:
     return normalized
 
 
+def _normalize_for_hash(password: bytes) -> bytes:
+    """The bytes actually hashed: NFC-normalized UTF-8, so the same password
+    typed as NFD (some keyboard layouts and input methods produce that form,
+    not NFC) verifies the same as its NFC form -- found on review: `create`
+    and `reset_password` validated the password as NFC via
+    `_normalized_password` but then hashed the ORIGINAL, pre-normalization
+    bytes anyway, so an NFD-typed password at sign-in never matched an
+    NFC-typed one at creation even though both are, by every ordinary
+    definition, the same password. Invalid UTF-8 hashes unchanged rather
+    than raising -- `verify_password` must never raise on a bad candidate,
+    only return `None`, so this never raises either."""
+    try:
+        text = password.decode("utf-8")
+    except UnicodeDecodeError:
+        return password
+    return unicodedata.normalize("NFC", text).encode("utf-8")
+
+
+def validate_new_account(username: str, password: bytes) -> None:
+    """Raises `AccountError` for a bad username or a bad password -- every
+    check `create()` itself applies EXCEPT the duplicate-username lookup,
+    which needs the same database round trip `create()` already makes
+    right before its own write. Exists so a caller with an irreversible
+    side effect of its own to sequence around (burning a one-time setup
+    code, say) can validate first and act on the result before that side
+    effect happens, rather than after."""
+    if not _USERNAME_RE.match(username):
+        raise AccountError(
+            f"{username!r} is not a usable username: lowercase letters, digits, "
+            "'_' or '-', starting with a letter, 2-64 characters."
+        )
+    _normalized_password(password)
+
+
 def _row_to_account(row: sqlite3.Row) -> Account:
     return Account(
         username=row["username"],
@@ -256,18 +290,20 @@ class AccountStore:
         return None if row is None else _row_to_account(row)
 
     def create(self, username: str, password: bytes, *, role: str, actor: str) -> Account:
-        if not _USERNAME_RE.match(username):
-            raise AccountError(
-                f"{username!r} is not a usable username: lowercase letters, digits, "
-                "'_' or '-', starting with a letter, 2-64 characters."
-            )
+        validate_new_account(username, password)
         if role not in ROLES:
             raise AccountError(f"{role!r} is not a known role: {ROLES}")
         if self.get(username) is not None:
             raise AccountError(f"an account named {username!r} already exists")
-        _normalized_password(password)  # validated; the hash is computed from the raw bytes
         salt = secrets.token_bytes(SALT_BYTES)
-        digest = _scrypt(password, salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P, dklen=SCRYPT_DKLEN)
+        digest = _scrypt(
+            _normalize_for_hash(password),
+            salt,
+            n=SCRYPT_N,
+            r=SCRYPT_R,
+            p=SCRYPT_P,
+            dklen=SCRYPT_DKLEN,
+        )
         now = _now_iso()
         with tx(self._conn):
             self._conn.execute(
@@ -305,7 +341,7 @@ class AccountStore:
         account = self.get(username)
         if account is None or not account.active:
             _scrypt(
-                password,
+                _normalize_for_hash(password),
                 b"\x00" * SALT_BYTES,
                 n=SCRYPT_N,
                 r=SCRYPT_R,
@@ -314,7 +350,7 @@ class AccountStore:
             )
             return None
         computed = _scrypt(
-            password,
+            _normalize_for_hash(password),
             bytes.fromhex(account.salt_hex),
             n=account.n,
             r=account.r,
@@ -360,9 +396,16 @@ class AccountStore:
         sign-in step."""
         if self.get(username) is None:
             raise AccountError(f"no account named {username!r} exists")
-        _normalized_password(password)  # validated; the hash is computed from the raw bytes
+        _normalized_password(password)  # validated here; the hash below uses the NFC form
         salt = secrets.token_bytes(SALT_BYTES)
-        digest = _scrypt(password, salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P, dklen=SCRYPT_DKLEN)
+        digest = _scrypt(
+            _normalize_for_hash(password),
+            salt,
+            n=SCRYPT_N,
+            r=SCRYPT_R,
+            p=SCRYPT_P,
+            dklen=SCRYPT_DKLEN,
+        )
         now = _now_iso()
         with tx(self._conn):
             self._conn.execute(

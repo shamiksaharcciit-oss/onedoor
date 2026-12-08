@@ -38,7 +38,9 @@ from html import escape
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs
 
-from onedoor.accounts import AccountStore, TooBusy
+from onedoor.accounts import AccountStore, RateLimiter, TooBusy
+from onedoor.ui.backoff import Backoff
+from onedoor.ui.csrf import csrf_matches
 from onedoor.ui.sessions import Session
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, not at runtime
@@ -83,15 +85,25 @@ def _engage_via_service(
     anything else -- never raises, so the route handler below always has
     something to show rather than a bare 500.
 
-    Carries an `Origin` header matching `service_base_url` itself: the
-    service's own `onedoor.ui.rebinding` guard refuses every state-changing
-    request with no matching `Origin`, by design, and this call is no
-    exception to that -- there being no browser involved does not exempt
-    it. This process (never an operator, never configurable) is the one
-    legitimate caller the launcher built this exact pairing for, so
-    stating the service's own origin honestly here is not spoofing
-    anything a real browser request to this same URL would not also
-    carry."""
+    Carries an `Origin` header matching `service_base_url` itself. As of
+    the Origin-check fix in `onedoor.ui.rebinding` (`require_origin=False`
+    for the service listener), the service no longer REQUIRES one -- an
+    absent `Origin` is accepted there now, since bearer-key callers like
+    this one are not browsers and have no reason to send it. Sending it
+    anyway stays harmless and correct: a PRESENT, mismatched `Origin` is
+    still refused either way, and this process (never an operator, never
+    configurable) is the one legitimate caller the launcher built this
+    exact pairing for, so stating the service's own origin honestly here
+    is not spoofing anything a real browser request to the same URL would
+    not also carry.
+
+    Opened through an explicit, proxy-disabled opener -- never the
+    module-level `urllib.request.urlopen`, which honors `HTTP_PROXY`/
+    `HTTPS_PROXY` from the environment by default. Found on review: an
+    operator's shell exporting an HTTP proxy for ordinary outbound
+    traffic would otherwise route this bearer-key credential and loopback
+    traffic through that proxy too, for a request that is never meant to
+    leave the machine at all."""
     payload = json.dumps({"engaged": True, "origin": "ui"}).encode("utf-8")
     request = urllib.request.Request(  # noqa: S310 - a loopback URL this process's own launcher built
         f"{service_base_url}/v1/killswitch",
@@ -103,8 +115,9 @@ def _engage_via_service(
         },
         method="POST",
     )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - same
+        with opener.open(request, timeout=timeout) as response:  # noqa: S310 - same
             response.read()
         return True, ""
     except urllib.error.HTTPError as exc:
@@ -120,22 +133,42 @@ def install_killswitch_routes(
     accounts_store: AccountStore,
     service_base_url: str,
     engage_key: str | None,
+    rate_limiter: RateLimiter | None = None,
+    step_up_backoff: Backoff | None = None,
 ) -> FastAPI:
     """`engage_key` is `None` when this process was started outside
     `onedoor.ui.launcher` (every existing test that spawns this entry point
     directly, without the launcher, and does not care about the kill
     switch) -- the route below refuses cleanly in that case rather than
-    ever calling the service with no credential at all."""
+    ever calling the service with no credential at all.
+
+    `rate_limiter`/`step_up_backoff`: the same two throttles
+    `onedoor.ui.auth`'s own `/signin` already applies, found missing here
+    on review. Pass the SAME instances `onedoor.ui.key_routes.
+    install_key_routes` was given -- step-up is one throttled surface
+    across both screens, not two independent budgets -- when both are
+    installed together, as the launcher always does."""
     from fastapi.responses import HTMLResponse, RedirectResponse
+
+    rate_limiter = (
+        rate_limiter if rate_limiter is not None else RateLimiter(capacity=20, period=1.0)
+    )
+    step_up_backoff = step_up_backoff if step_up_backoff is not None else Backoff()
 
     def _verify_step_up(username: str, password_field: str) -> str | None:
         """`None` on success, else the error message to show."""
+        if not rate_limiter.allow():
+            return "too many attempts; try again shortly"
+        if not step_up_backoff.ready(username):
+            return "too many attempts; try again shortly"
         try:
             account = accounts_store.verify_password(username, password_field.encode("utf-8"))
         except TooBusy:
             return "too busy right now; try again shortly"
         if account is None:
+            step_up_backoff.record_failure(username)
             return "wrong password"
+        step_up_backoff.record_success(username)
         return None
 
     @app.post("/state/engage", response_class=HTMLResponse)
@@ -143,7 +176,7 @@ def install_killswitch_routes(
         session = _session(request)
         assert session is not None  # role_gate already refused an unauthenticated request
         fields = _parse_form(await request.body())
-        if fields.get("csrf_token") != session.csrf_token:
+        if not csrf_matches(fields.get("csrf_token"), session.csrf_token):
             return HTMLResponse(
                 content=_page(
                     "onedoor live state", _error_html("the form expired; reload and try again")

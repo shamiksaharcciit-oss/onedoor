@@ -31,9 +31,11 @@ from html import escape
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs
 
-from onedoor.accounts import AccountStore, TooBusy
+from onedoor.accounts import AccountStore, RateLimiter, TooBusy
 from onedoor.service.key_store import KeyStore, KeyStoreError
 from onedoor.ui import key_admin
+from onedoor.ui.backoff import Backoff
+from onedoor.ui.csrf import csrf_matches
 from onedoor.ui.sessions import Session
 
 if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, not at runtime
@@ -135,19 +137,40 @@ def install_key_routes(
     accounts_store: AccountStore,
     key_store: KeyStore,
     audit_conn: sqlite3.Connection,
+    rate_limiter: RateLimiter | None = None,
+    step_up_backoff: Backoff | None = None,
 ) -> FastAPI:
     from fastapi.responses import HTMLResponse, RedirectResponse
 
     app.state.ui_key_store = key_store
 
+    # Found on review: step-up re-verifies a password the same way
+    # `onedoor.ui.auth`'s own `/signin` does, but with neither of that
+    # route's two complementary throttles -- no global `RateLimiter` (a
+    # spray across many distinct usernames) and no per-username `Backoff`
+    # (repeated guessing against one). Shared with `onedoor.ui.killswitch_
+    # routes`'s own step-up check when both are installed through the
+    # launcher, since "step-up password checks" is one throttled surface,
+    # not two independent ones with two independent budgets.
+    rate_limiter = (
+        rate_limiter if rate_limiter is not None else RateLimiter(capacity=20, period=1.0)
+    )
+    step_up_backoff = step_up_backoff if step_up_backoff is not None else Backoff()
+
     def _verify_step_up(username: str, password_field: str) -> str | None:
         """`None` on success, else the error message to show."""
+        if not rate_limiter.allow():
+            return "too many attempts; try again shortly"
+        if not step_up_backoff.ready(username):
+            return "too many attempts; try again shortly"
         try:
             account = accounts_store.verify_password(username, password_field.encode("utf-8"))
         except TooBusy:
             return "too busy right now; try again shortly"
         if account is None:
+            step_up_backoff.record_failure(username)
             return "wrong password"
+        step_up_backoff.record_success(username)
         return None
 
     @app.get("/keys", response_class=HTMLResponse)
@@ -166,7 +189,7 @@ def install_key_routes(
         session = _session(request)
         assert session is not None
         fields = _parse_form(await request.body())
-        if fields.get("csrf_token") != session.csrf_token:
+        if not csrf_matches(fields.get("csrf_token"), session.csrf_token):
             return HTMLResponse(
                 content=_page(
                     "onedoor service keys", _error_html("the form expired; reload and try again")
@@ -216,7 +239,7 @@ def install_key_routes(
         session = _session(request)
         assert session is not None
         fields = _parse_form(await request.body())
-        if fields.get("csrf_token") != session.csrf_token:
+        if not csrf_matches(fields.get("csrf_token"), session.csrf_token):
             return HTMLResponse(
                 content=_page(
                     "onedoor service keys", _error_html("the form expired; reload and try again")
@@ -280,7 +303,7 @@ def install_key_routes(
         session = _session(request)
         assert session is not None
         fields = _parse_form(await request.body())
-        if fields.get("csrf_token") != session.csrf_token:
+        if not csrf_matches(fields.get("csrf_token"), session.csrf_token):
             return HTMLResponse(
                 content=_page(
                     "onedoor service keys", _error_html("the form expired; reload and try again")

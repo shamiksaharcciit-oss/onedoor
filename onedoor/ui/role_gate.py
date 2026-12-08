@@ -12,6 +12,13 @@ inside a dependency. Re-deriving it by walking `app.routes` and asking
 each one `.matches(scope)` is what lets this gate read the SAME path
 strings `onedoor.ui.roles.ROUTE_ROLES` is keyed by, rather than every
 concrete `{draft_id}` value a route table could never enumerate.
+
+Re-reads the account behind every session on every request, rather than
+trusting the role a session cached at sign-in: a deactivated account's
+session is dropped on its very next request, and a role change (made
+through `onedoor.ui.key_routes` or the CLI) takes effect on its very
+next request too -- both read from `AccountStore`, never from
+`Session.role`.
 """
 
 from __future__ import annotations
@@ -19,6 +26,7 @@ from __future__ import annotations
 from collections.abc import MutableMapping
 from typing import TYPE_CHECKING, Any
 
+from onedoor.accounts import AccountStore
 from onedoor.ui import roles
 from onedoor.ui.cookies import session_cookie_name
 from onedoor.ui.sessions import SessionStore
@@ -48,7 +56,9 @@ def _route_path_template(app: FastAPI, scope: MutableMapping[str, Any]) -> str |
     return None
 
 
-def install_role_gate(app: FastAPI, *, port: int, sessions: SessionStore) -> FastAPI:
+def install_role_gate(
+    app: FastAPI, *, port: int, sessions: SessionStore, accounts_store: AccountStore
+) -> FastAPI:
     from collections.abc import Awaitable, Callable
 
     from fastapi.responses import JSONResponse, RedirectResponse
@@ -74,12 +84,28 @@ def install_role_gate(app: FastAPI, *, port: int, sessions: SessionStore) -> Fas
 
         session_id = request.cookies.get(session_cookie)
         session = sessions.get(session_id) if session_id else None
+        account = accounts_store.get(session.username) if session is not None else None
+        # Found on review: this used to trust `session.role`, cached at
+        # sign-in time and never looked at again -- a role change or a
+        # deactivation made after that moment had no effect on a session
+        # already in hand until it aged out on its own (up to the absolute
+        # timeout). Re-reading the account on every request means a
+        # deactivated account's session is dropped on its very next request,
+        # and a role change takes effect on its very next request too --
+        # both read from the store, never from what the session happened to
+        # cache when it was created.
+        if session is not None and (account is None or not account.active):
+            sessions.remove(session.session_id)
+            session = None
+            account = None
+
         if session is None:
             if request.method not in _STATE_CHANGING_METHODS:
                 return RedirectResponse(url="/signin", status_code=303)
             return JSONResponse(status_code=401, content={"detail": "sign in required"})
 
-        if not roles.satisfies(session.role, required):
+        assert account is not None  # a live session always has a just-checked, active account
+        if not roles.satisfies(account.role, required):
             return JSONResponse(status_code=403, content={"detail": "insufficient role"})
 
         # Available to the route handler itself (e.g. the ratify routes need to
