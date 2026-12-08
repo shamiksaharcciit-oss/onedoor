@@ -461,6 +461,20 @@ def _check_signature(
             f"signed by {str(key_id)[:20]}…, a key this store has never seen",
         )
 
+    # The keyring row's own id must describe the key sitting beside it. `key_id` is
+    # a fingerprint, never an assigned label (`signing.key_id_for`'s own docstring) --
+    # a row where it does not match what the key itself derives to is not a key this
+    # id actually names, however it got into the table. Checked here, not only at
+    # `register_public_key`'s own write path, because that is the only write path
+    # this function can see is the one that ran.
+    if signing.key_id_for(public) != str(key_id):
+        return Check(
+            "signature",
+            Status.FAILED,
+            f"the keyring's own row under {str(key_id)[:20]}… does not describe that "
+            "key -- its id does not match what the key itself derives to",
+        )
+
     if not signing.verify_signature(public, str(row_hash), str(signature)):
         return Check("signature", Status.FAILED, "the signature does not verify over this row")
 

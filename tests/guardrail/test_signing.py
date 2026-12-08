@@ -265,6 +265,73 @@ def test_an_attacker_who_adds_a_key_still_cannot_reach_verified(
     )
 
 
+def test_a_forged_key_row_planted_under_the_trusted_id_must_not_verify(
+    conn: Connection, config: EngineConfig, tmp_path: Path
+) -> None:
+    """`_check_signature` took the public key for `trusted_key_id` from this
+    store's own keyring and never recomputed the id from the key it found --
+    so a row inserted directly (bypassing `register_public_key`'s own
+    `key_id_for` derivation) under an id the CALLER trusts, holding a
+    DIFFERENT, attacker-controlled public key, reported `verified` against
+    a signature that key itself produced.
+
+    `signing_keys.key_id` is a PRIMARY KEY, but nothing stops a FRESH
+    insert under a key_id this store has never registered before --
+    exactly the shape of an operator's own externally-trusted id the very
+    first time this store sees it. This is NOT
+    `test_an_attacker_who_adds_a_key_still_cannot_reach_verified` above:
+    that attacker registers HONESTLY (their own key under its own
+    correctly-derived id) and is refused because the ids simply differ.
+    Here the ids are made to match -- the row itself is forged."""
+    with tx(conn):
+        chain.enable(conn, signing_key_path=str(_keyfile(tmp_path, "legit")))
+    _decide(conn, config)
+    row = _latest(conn)
+
+    # The id the caller trusts, from outside this store -- a real key this
+    # store has simply never registered, standing in for "obtained some
+    # other way" (a second deployment, a pinned fingerprint, and so on).
+    trusted_key = signing.load_private_key(str(_keyfile(tmp_path, "trusted-but-never-registered")))
+    trusted_key_id = trusted_key.key_id
+    assert trusted_key_id not in signing.keyring(conn)
+
+    attacker = signing.load_private_key(str(_keyfile(tmp_path, "attacker")))
+    assert signing.key_id_for(signing.public_bytes_of(attacker)) != trusted_key_id
+
+    with tx(conn):
+        # Bypasses `register_public_key`'s own id derivation entirely --
+        # exactly what direct database write access (the threat this check
+        # exists for) would do: a key_id column that does not describe the
+        # public_key column sitting beside it.
+        conn.execute(
+            "INSERT INTO signing_keys (key_id, public_key, alg, registered_at, note) "
+            "VALUES (?,?,?,?,?)",
+            (
+                trusted_key_id,
+                signing.public_bytes_of(attacker),
+                signing.ALGORITHM,
+                FROZEN_NOW.isoformat(),
+                "forged: planted under a trusted id this attacker does not hold",
+            ),
+        )
+        conn.execute("DROP TRIGGER actions_audit_no_update")
+        conn.execute(
+            "UPDATE actions_audit SET sig=?, key_id=? WHERE id=?",
+            (attacker.sign(str(row["row_hash"])), trusted_key_id, int(row["id"])),
+        )
+        conn.execute(
+            "CREATE TRIGGER actions_audit_no_update BEFORE UPDATE ON actions_audit "
+            "BEGIN SELECT RAISE(ABORT, 'actions_audit is append-only'); END"
+        )
+
+    forged = _latest(conn)
+    result = verify_decision(conn, forged, trusted_key_id=trusted_key_id).by_name("signature")
+    assert result.status is not Status.VERIFIED, (
+        "a forged key row planted under the trusted id must never report verified -- "
+        f"got {result.status!r}: {result.detail!r}"
+    )
+
+
 # --- Rotation ---------------------------------------------------------------------
 
 
