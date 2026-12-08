@@ -440,6 +440,17 @@ class OneDoorMiddleware(_BASE):  # type: ignore[misc,valid-type]
         outcome = self._decide(request)
         if isinstance(outcome, PermittedIntent):
             return self._run(outcome, request, handler)
+        if outcome.decision.decision == Decision.EXECUTED:
+            # A tier-0 OBSERVE read: `_decide` already audited and returned it
+            # (CONFORMANCE.md step 5) -- never a proposal or a reservation, so
+            # there is no intent to settle and no `_report` call, the same way
+            # `onedoor.mcp.proxy`'s own handling of this exact case runs and
+            # returns the downstream result directly, with no `report_result`
+            # call either: the one-shot audit row from `_decide` is already
+            # the complete record. Before this, falling through to
+            # `_denied_message` below meant a tier-0 tool was recorded as
+            # executed but never actually run.
+            return handler(request)
         if outcome.decision.decision == Decision.PROPOSED:
             return self._proposed(request, outcome, handler)
         return self._denied_message(request, outcome)
@@ -466,6 +477,9 @@ class OneDoorMiddleware(_BASE):  # type: ignore[misc,valid-type]
                 self._report, outcome, True, {"result": str(result)[:500]}, None
             )
             return result
+        if outcome.decision.decision == Decision.EXECUTED:
+            # Same tier-0 OBSERVE case as `wrap_tool_call` above.
+            return await handler(request)
         if outcome.decision.decision == Decision.PROPOSED:
             return await asyncio.to_thread(self._proposed, request, outcome, handler)
         return self._denied_message(request, outcome)

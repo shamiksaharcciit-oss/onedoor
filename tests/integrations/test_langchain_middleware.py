@@ -41,6 +41,7 @@ from onedoor.store.clock import now_utc
 from onedoor.store.db import Connection, Database, tx
 
 PAID: list[float] = []
+READS: list[str] = []
 
 
 @pytest.fixture
@@ -83,6 +84,13 @@ def send_wire_large(beneficiary: str, amount_eur: float) -> str:
     """Send a large, two-person-gated wire."""
     PAID.append(amount_eur)
     return f"wired {amount_eur} to {beneficiary}"
+
+
+@tool
+def check_balance(account_id: str) -> str:
+    """A tier-0 read: nothing to confirm, nothing to undo."""
+    READS.append(account_id)
+    return f"balance for {account_id}: 1000.00 EUR"
 
 
 def _config() -> EngineConfig:
@@ -129,6 +137,12 @@ def _seed(conn: Connection) -> None:
                 required=["beneficiary", "amount_eur"],
                 strict_params=True,
             ),
+        ),
+    )
+    policy_loader.upsert(
+        conn,
+        Policy(
+            action_type="tool.check_balance", tier=Tier.OBSERVE, bounds=Bounds(strict_params=False)
         ),
     )
     policy_loader.upsert(
@@ -202,6 +216,7 @@ def _granted(
 @pytest.fixture(autouse=True)
 def _clear() -> None:
     PAID.clear()
+    READS.clear()
 
 
 def test_permitted_call_executes_and_is_reported(agent_conn: Connection) -> None:
@@ -223,6 +238,40 @@ def test_permitted_call_executes_and_is_reported(agent_conn: Connection) -> None
     kinds = [r[0] for r in rows]
     assert "exec_intent" in kinds and "exec_result" in kinds
     assert out["messages"]
+
+
+def test_a_tier_0_observe_read_actually_runs(agent_conn: Connection) -> None:
+    """Review finding: a tier-0 (OBSERVE) tool is recorded as executed by
+    `_decide` -- there is no permit at tier 0, so `isinstance(outcome,
+    PermittedIntent)` is always False here -- but `wrap_tool_call` only ran
+    the handler on that branch, and its decision value is `EXECUTED`, never
+    `PROPOSED`, so it fell through to `_denied_message`: a read the engine
+    recorded as allowed was never actually called, and the agent saw a
+    generic denial message instead of the tool's own result. Matches
+    `onedoor.mcp.proxy`'s own handling of the identical case."""
+    _seed(agent_conn)
+    agent = create_agent(
+        model=_model(
+            AIMessage(
+                content="",
+                tool_calls=[_call("check_balance", {"account_id": "A1"}, "c1")],
+            ),
+            AIMessage(content="done"),
+        ),
+        tools=[check_balance],
+        middleware=[OneDoorMiddleware(agent_conn, _config())],
+    )
+    out = agent.invoke({"messages": [("user", "check A1")]})
+    assert READS == ["A1"], "the tier-0 read must actually run"
+    tool_messages = [m for m in out["messages"] if getattr(m, "name", None) == "check_balance"]
+    assert tool_messages, "no tool-result message reached the agent at all"
+    assert "1000.00" in tool_messages[-1].content, (
+        f"expected the tool's own result, got: {tool_messages[-1].content!r}"
+    )
+    rows = agent_conn.execute("SELECT kind FROM actions_audit ORDER BY id").fetchall()
+    assert [r[0] for r in rows] == ["decision"], (
+        "OBSERVE's one-shot audit row is the complete record -- no exec_intent/exec_result"
+    )
 
 
 def test_last_decision_ref_is_exposed_after_a_permitted_call(agent_conn: Connection) -> None:
