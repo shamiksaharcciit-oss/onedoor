@@ -2,8 +2,9 @@
 with the Host/Origin rebinding guard, sign-in (slice 3), and the route
 role gate (slice 4). Runs Studio's existing routes unchanged, with the
 new `/setup`/`/signin`/`/signout` routes added onto the same app -- the
-ratification migration and the key store (slices 5-7) layer onto this
-same entry point too, not a new one. Never invoked directly by an
+ratification migration, the key store, and the engage-only kill-switch
+control (slices 5-8) all layer onto this same entry point too, not a new
+one. Never invoked directly by an
 operator -- `python -m onedoor.studio` is still the documented,
 unaffected standalone path (deprecated in 0.14, removed in 0.15, per the
 design note).
@@ -24,6 +25,7 @@ URL to, with no cross-process code-sharing needed at all.
 from __future__ import annotations
 
 import argparse
+import os
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -38,6 +40,7 @@ def main(argv: list[str] | None = None) -> int:
     from onedoor.studio.server import create_app, open_state, require_loopback
     from onedoor.ui.auth import install_auth_routes, install_pre_setup_gate
     from onedoor.ui.key_routes import install_key_routes
+    from onedoor.ui.killswitch_routes import install_killswitch_routes
     from onedoor.ui.rebinding import install_rebinding_guard
     from onedoor.ui.role_gate import install_role_gate
     from onedoor.ui.sessions import SessionStore
@@ -48,6 +51,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db", default="onedoor.db")
     parser.add_argument("--studio-db", default="studio.db")
     parser.add_argument("--key-store-db", default=None)
+    parser.add_argument("--service-host", default="127.0.0.1")
+    parser.add_argument("--service-port", type=int, default=8099)
     args = parser.parse_args(argv)
 
     require_loopback(args.host)
@@ -94,6 +99,22 @@ def main(argv: list[str] | None = None) -> int:
         # most fundamental boundary and should see every request first).
         install_key_routes(
             app, accounts_store=accounts_store, key_store=key_store, audit_conn=state.studio
+        )
+        # The engage-only kill-switch credential (slice 8): read from THIS
+        # process's own environment, never from a CLI argument -- the same
+        # convention `ONEDOOR_DECIDE_KEYS`/`ONEDOOR_ADMIN_KEYS` already use
+        # on the service side. `onedoor.ui.launcher` is what actually sets
+        # it, in both children's environments; a direct invocation of this
+        # entry point outside the launcher (every existing test that
+        # doesn't care about the kill switch) simply has none, and the
+        # engage control is omitted from `/state` rather than ever crashing
+        # on its absence.
+        engage_key = (os.environ.get("ONEDOOR_ENGAGE_KEYS") or "").split(",")[0].strip() or None
+        install_killswitch_routes(
+            app,
+            accounts_store=accounts_store,
+            service_base_url=f"http://{args.service_host}:{args.service_port}",
+            engage_key=engage_key,
         )
         install_role_gate(app, port=args.port, sessions=sessions)
         install_pre_setup_gate(app, accounts_store=accounts_store)

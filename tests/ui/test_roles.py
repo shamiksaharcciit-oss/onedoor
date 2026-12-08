@@ -16,6 +16,7 @@ from onedoor.service.key_store import open_store as open_key_store
 from onedoor.studio import server
 from onedoor.ui.auth import install_auth_routes
 from onedoor.ui.key_routes import install_key_routes
+from onedoor.ui.killswitch_routes import install_killswitch_routes
 from onedoor.ui.roles import PUBLIC, ROUTE_ROLES, NoRouteTableEntry, Role, role_for, satisfies
 
 
@@ -119,6 +120,12 @@ def real_app_routes(tmp_path):
         )
         install_key_routes(
             app, accounts_store=accounts_store, key_store=key_store, audit_conn=state.studio
+        )
+        install_killswitch_routes(
+            app,
+            accounts_store=accounts_store,
+            service_base_url="http://127.0.0.1:8099",
+            engage_key="irrelevant-for-this-fixture",
         )
         pairs: set[tuple[str, str]] = set()
         for route in app.routes:

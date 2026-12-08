@@ -121,6 +121,10 @@ ROUTE_ROLES: dict[tuple[str, str], Role | str] = {
     ("POST", "/keys"): Role.ADMIN,
     ("POST", "/keys/{key_id}/rotate"): Role.ADMIN,
     ("POST", "/keys/{key_id}/revoke"): Role.ADMIN,
+    # The engage-only kill-switch control (slice 8): admin only, same as
+    # the key-management screen -- an operator or viewer session reads
+    # live state (GET /state, above) but may not act on the switch.
+    ("POST", "/state/engage"): Role.ADMIN,
 }
 
 

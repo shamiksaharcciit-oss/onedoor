@@ -12,15 +12,25 @@ Any enforcement point in any language can now consult the engine:
     POST /v1/approvals/by-link/{token}  acts -- approve or deny, by the
                                          token's own claim  (unauthenticated;
                                          the signed token is the credential)
-    POST /v1/killswitch        engage/release the kill switch      (admin)
+    POST /v1/killswitch        engage/release the kill switch      (admin,
+                                          or engage-only with ``engaged: true``)
     GET  /v1/health            liveness + engine state
 
-Authentication: static API keys with a two-role split —
+Authentication: static API keys with a three-role split —
 *decide* keys may decide and report; *admin* keys may list, approve and deny
-approvals and operate the kill switch, and nothing else. Set
-``ONEDOOR_DECIDE_KEYS`` and ``ONEDOOR_ADMIN_KEYS`` (comma-separated) and send
-``Authorization: Bearer <key>``. A key in both sets stops the service from
-starting: the process that asks for permission is never the one that grants it.
+approvals and operate the kill switch (engage or release), and nothing else;
+*engage* keys (``ONEDOOR_ENGAGE_KEYS``, design note 014, section 4 / slice 8)
+may do exactly one thing — ``POST /v1/killswitch`` with ``engaged: true`` —
+and are refused everywhere else, including ``engaged: false`` on that same
+route: an allowlist of one (route, parameter) pair, not a denylist of one.
+``onedoor ui`` mints this key itself, in memory, and hands it to both the
+service and the UX it spawns; a manually configured ``ONEDOOR_ENGAGE_KEYS``
+stays available as an optional override. Set ``ONEDOOR_DECIDE_KEYS``,
+``ONEDOOR_ADMIN_KEYS`` and/or ``ONEDOOR_ENGAGE_KEYS`` (each comma-separated)
+and send ``Authorization: Bearer <key>``. A key in more than one of these
+sets stops the service from starting: the process that asks for permission
+is never the one that grants it, and an engage-only key is never also a
+full admin key.
 
 Obligations across the wire: a permitted decision returns an
 ``intent_audit_id``; the caller enforces, then reports. The service keeps the
@@ -147,15 +157,28 @@ def require_decide(request: Request, authorization: str | None = Header(default=
 
 
 def _refuse_overlapping_roles() -> None:
-    """Each key holds exactly one role. A key in both sets would let one credential
-    propose an action and approve it, so the service does not start. The message names
-    no key: it is the kind of line that ends up in a startup log."""
-    shared = _keys("ONEDOOR_DECIDE_KEYS") & _keys("ONEDOOR_ADMIN_KEYS")
-    if shared:
-        raise RuntimeError(
-            f"{len(shared)} key(s) appear in both ONEDOOR_DECIDE_KEYS and "
-            f"ONEDOOR_ADMIN_KEYS; each key must hold exactly one role"
-        )
+    """Each key holds exactly one role. A key in two sets would let one credential
+    propose an action and approve it (or approve it and also hold the engage-only
+    kill-switch credential), so the service does not start. The message names
+    no key: it is the kind of line that ends up in a startup log. Checked
+    pairwise across all three key sets, not just decide/admin -- adding
+    ONEDOOR_ENGAGE_KEYS (slice 8) without extending this check would let an
+    admin key double as an engage-only one, which defeats the point of the
+    engage-only credential being narrower than admin in the first place."""
+    decide = _keys("ONEDOOR_DECIDE_KEYS")
+    admin = _keys("ONEDOOR_ADMIN_KEYS")
+    engage = _keys("ONEDOOR_ENGAGE_KEYS")
+    for name_a, keys_a, name_b, keys_b in (
+        ("ONEDOOR_DECIDE_KEYS", decide, "ONEDOOR_ADMIN_KEYS", admin),
+        ("ONEDOOR_DECIDE_KEYS", decide, "ONEDOOR_ENGAGE_KEYS", engage),
+        ("ONEDOOR_ADMIN_KEYS", admin, "ONEDOOR_ENGAGE_KEYS", engage),
+    ):
+        shared = keys_a & keys_b
+        if shared:
+            raise RuntimeError(
+                f"{len(shared)} key(s) appear in both {name_a} and {name_b}; "
+                f"each key must hold exactly one role"
+            )
 
 
 def require_admin(request: Request, authorization: str | None = Header(default=None)) -> str:
@@ -164,6 +187,42 @@ def require_admin(request: Request, authorization: str | None = Header(default=N
         return token
     if request.app.state.engine.key_store.check(token, role="admin"):
         return token
+    raise HTTPException(status_code=403, detail="key lacks admin role")
+
+
+@dataclasses.dataclass(frozen=True)
+class _KillSwitchAuth:
+    """Which credential authorized a `/v1/killswitch` call, and whether it is
+    the narrow engage-only kind -- the route handler itself still has to
+    refuse an engage-only credential asking for `engaged: false`, since this
+    dependency never sees the request body (see `require_kill_switch_key`'s
+    own docstring for why)."""
+
+    token: str
+    engage_only: bool
+
+
+def require_kill_switch_key(
+    request: Request, authorization: str | None = Header(default=None)
+) -> _KillSwitchAuth:
+    """Admin keys (static or persisted) may both engage and release, exactly
+    as before. An `ONEDOOR_ENGAGE_KEYS` key may ALSO authenticate here --
+    but only here: this is the one function in the whole service that even
+    looks at that env var, so a key from it is refused automatically by
+    every other `require_admin`/`require_decide`-gated route, with no
+    denylist to maintain. Deliberately does not take `body: KillBody` as a
+    parameter: a dependency and a route handler that each declare the same
+    body-model parameter share one parsed instance in FastAPI, which this
+    function has no need of and would rather not depend on -- the
+    engaged-true-only check is the route handler's own job, done after this
+    dependency resolves, against the body it already parses itself."""
+    token = _extract_bearer(authorization)
+    if token in _keys("ONEDOOR_ADMIN_KEYS"):
+        return _KillSwitchAuth(token=token, engage_only=False)
+    if request.app.state.engine.key_store.check(token, role="admin"):
+        return _KillSwitchAuth(token=token, engage_only=False)
+    if token in _keys("ONEDOOR_ENGAGE_KEYS"):
+        return _KillSwitchAuth(token=token, engage_only=True)
     raise HTTPException(status_code=403, detail="key lacks admin role")
 
 
@@ -967,7 +1026,19 @@ def create_app(
         return {"status": outcome, "approval_id": claims.approval_id}
 
     @app.post("/v1/killswitch")
-    def kill(body: KillBody, _key: str = Depends(require_admin)) -> dict[str, Any]:
+    def kill(
+        body: KillBody, auth: _KillSwitchAuth = Depends(require_kill_switch_key)
+    ) -> dict[str, Any]:
+        if auth.engage_only and not body.engaged:
+            # The allowlist-of-one, enforced the other half of the way: an
+            # engage-only credential authenticated above (it is in
+            # ONEDOOR_ENGAGE_KEYS), but this is the one parameter value it
+            # may never use -- disengaging stays exactly what it always
+            # was, direct access to this same route with an admin credential.
+            raise HTTPException(
+                status_code=403,
+                detail="an engage-only key may engage the kill switch, never release it",
+            )
         with state.lock:
             report = killswitch.set_engaged(state.conn, body.engaged, origin=body.origin)
         # The lift is where a policy change made behind a shut door becomes

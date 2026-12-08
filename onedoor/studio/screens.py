@@ -398,8 +398,17 @@ def _bar(bar: live.Bar) -> str:
     )
 
 
-def live_body(model: live.LiveState) -> str:
-    """The live room: budgets, reservations, approvals, and the switch this Studio cannot throw."""
+def live_body(model: live.LiveState, *, can_engage: bool = False, csrf_token: str = "") -> str:
+    """The live room: budgets, reservations, approvals, and the kill switch.
+
+    `can_engage` is true only for a signed-in admin session under
+    `onedoor ui` (design note 014, section 4 / slice 8) -- every other
+    caller (a viewer or operator session, or the deprecated session-less
+    `python -m onedoor.studio` launcher) sees the same read-only panel this
+    screen has always shown, engage included. Release is never offered
+    here, for anyone, on purpose: it stays direct access to the service's
+    own admin endpoint.
+    """
     state = "refuse" if model.engaged else "allow"
     word = "engaged" if model.engaged else "not engaged"
     since = (
@@ -414,12 +423,25 @@ def live_body(model: live.LiveState) -> str:
         if model.engaged
         else ""
     )
+    if can_engage and not model.engaged:
+        control = (
+            '<form method="post" action="/state/engage">'
+            f"<input type='hidden' name='csrf_token' value='{escape(csrf_token)}'>"
+            "<label>Your password "
+            "<input name='password' type='password' autocomplete='current-password'></label>"
+            "<button type='submit'>Engage</button></form>"
+            f'<p class="note">{escape(live.CAN_ENGAGE)}</p>'
+        )
+    elif can_engage:  # already engaged -- nothing to offer, release stays direct-to-service
+        control = f'<p class="note">{escape(live.ALREADY_ENGAGED)}</p>'
+    else:
+        control = f'<p class="note">{escape(live.NO_CONTROL)}</p>'
     switch = (
         '<div class="panel kswitch"><h3>Kill switch</h3>'
         f"<p>{shell.chip(state, word)} {since}</p>"
         f'<p class="plain">{escape(live.RANK)}</p>'
         f'<p class="plain">{escape(live.DOES_NOT_STOP)}</p>'
-        f'<p class="note">{escape(live.NO_CONTROL)}</p></div>'
+        f"{control}</div>"
     )
 
     if model.bars:

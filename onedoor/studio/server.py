@@ -1142,11 +1142,32 @@ def create_app(state: StudioState) -> Any:
             )
 
     @app.get("/state", response_class=HTMLResponse)
-    def live_page() -> str:
-        """The live room. Reads the enforcer store and writes nothing to it."""
+    def live_page(request: Request) -> str:
+        """The live room. Reads the enforcer store and writes nothing to it.
+
+        The engage control (slice 8) is a session-aware addition on an
+        otherwise role-wide (viewer/operator/admin may all read this page)
+        route, so -- unlike the admin-only `/keys` screen, which role_gate
+        refuses entirely before any handler runs -- THIS handler has to
+        know whether the session reading it may also act, not just that a
+        session exists. `request.state.onedoor_session` is set by
+        `onedoor.ui.role_gate` (never present at all under the deprecated,
+        session-less `python -m onedoor.studio` launcher, so this reads
+        `None` there and the page stays exactly as read-only as it always
+        was). Compared as a plain string, never `onedoor.ui.roles.Role`:
+        this module is the base layer `onedoor.ui` is built on top of, and
+        must not import back down from it.
+        """
+        session = getattr(request.state, "onedoor_session", None)
+        can_engage = session is not None and session.role == "admin"
+        csrf_token = session.csrf_token if session is not None else ""
         with state.lock:
             return shell.render(
-                body=screens.live_body(live.build(state.enforcer, state.config)),
+                body=screens.live_body(
+                    live.build(state.enforcer, state.config),
+                    can_engage=can_engage,
+                    csrf_token=csrf_token,
+                ),
                 banner=banner_for(state),
                 tabs=tabs_for(state),
                 active="state",

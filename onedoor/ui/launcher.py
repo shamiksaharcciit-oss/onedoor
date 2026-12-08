@@ -11,6 +11,15 @@ inherited wholesale from this process -- it never carries
 `ONEDOOR_DECIDE_KEYS` or `ONEDOOR_ADMIN_KEYS`, even when this process's own
 environment does.
 
+This process also mints the engage-only kill-switch credential
+(`ONEDOOR_ENGAGE_KEYS`, design note 014, section 4 / slice 8) exactly once,
+in memory, and hands the same value to both children -- the default path,
+never written to disk; a manually configured `ONEDOOR_ENGAGE_KEYS` in this
+process's own environment is honored as an override instead of being
+replaced. This key authenticates on the service for exactly one (route,
+parameter) pair, `POST /v1/killswitch` with `engaged: true` -- see
+`onedoor/service/app.py`'s own `require_kill_switch_key`.
+
 This process also migrates the enforcer db exactly once, synchronously,
 before spawning either child. The service and Studio both bring up their
 own enforcer db when run standalone, and starting both at once against the
@@ -30,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import secrets
 import socket
 import subprocess
 import sys
@@ -37,6 +47,7 @@ import time
 import webbrowser
 
 DECIDE_ADMIN_ENV_VARS = ("ONEDOOR_DECIDE_KEYS", "ONEDOOR_ADMIN_KEYS")
+ENGAGE_ENV_VAR = "ONEDOOR_ENGAGE_KEYS"
 
 
 def _service_env(base_env: dict[str, str]) -> dict[str, str]:
@@ -56,6 +67,20 @@ def _ux_env(base_env: dict[str, str]) -> dict[str, str]:
     for key in DECIDE_ADMIN_ENV_VARS:
         env.pop(key, None)
     return env
+
+
+def _engage_key(base_env: dict[str, str]) -> str:
+    """The engage-only kill-switch credential (design note 014, section 4 /
+    slice 8): if the parent's own environment already names one, that
+    manually configured override is used unchanged -- nothing requires an
+    operator to set this, but one is honored if present, the same shape
+    `ONEDOOR_DECIDE_KEYS`/`ONEDOOR_ADMIN_KEYS` already have. Otherwise this
+    process mints a fresh one, in memory, with `secrets` -- never written to
+    disk by this launcher -- and hands the SAME value to both children
+    below, so the UX's own call to the service authenticates against
+    exactly the credential the service was started with."""
+    existing = base_env.get(ENGAGE_ENV_VAR, "").strip()
+    return existing or secrets.token_urlsafe(32)
 
 
 def _ensure_enforcer_migrated(db_path: str) -> list[str]:
@@ -105,6 +130,17 @@ def run_ui(argv: list[str] | None = None) -> int:
     key_store_db = args.key_store_db or args.db + ".keys"
 
     base_env = dict(os.environ)
+    # Minted (or taken from an operator override) exactly once, here, and
+    # handed to both children explicitly -- the same "resolve once, pass
+    # explicitly" shape `key_store_db` just above already uses, for the
+    # same reason: both children have to agree on one value, and only this
+    # process is in a position to guarantee that.
+    engage_key = _engage_key(base_env)
+    service_env = _service_env(base_env)
+    service_env[ENGAGE_ENV_VAR] = engage_key
+    ux_env = _ux_env(base_env)
+    ux_env[ENGAGE_ENV_VAR] = engage_key
+
     service_proc = _spawn(
         "onedoor.ui._service_entry",
         [
@@ -119,7 +155,7 @@ def run_ui(argv: list[str] | None = None) -> int:
             "--key-store-db",
             key_store_db,
         ],
-        _service_env(base_env),
+        service_env,
     )
     ux_proc = _spawn(
         "onedoor.ui._ux_entry",
@@ -134,8 +170,12 @@ def run_ui(argv: list[str] | None = None) -> int:
             args.studio_db,
             "--key-store-db",
             key_store_db,
+            "--service-host",
+            args.service_host,
+            "--service-port",
+            str(args.service_port),
         ],
-        _ux_env(base_env),
+        ux_env,
     )
 
     try:

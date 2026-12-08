@@ -2,13 +2,17 @@
 
 What the engine's state is *right now*, read and never written.
 
-## The kill switch is rendered read-only, and this is the escalation this design calls for
+## The kill switch: read-only by default, with one narrow exception (slice 8)
 
 *"Engage/release only through an admin API that already exists; if none does,
 render read-only and escalate."* A half-existing API is still the
-read-only case.
+read-only case — which is why the reasoning below, written before slice 8,
+is kept in full: it is still exactly why RELEASE has no path here, and why
+ENGAGE needed a new, narrower credential rather than reusing this
+reasoning's own admin API wholesale.
 
-**An admin API exists — and it is not one the Studio may use.** `POST /v1/killswitch`
+**An admin API exists — and it is not one the Studio may use directly.**
+`POST /v1/killswitch`
 lives on `onedoor.service`, the PDP. There are two ways the Studio could reach the
 switch and both break something load-bearing:
 
@@ -22,8 +26,22 @@ switch and both break something load-bearing:
    made under*. It would also make a page that promises *nothing leaves this machine*
    open a socket.
 
-So the state is shown and the control is not offered. **A control that renders as
-operable and is not would be the right-typed lie as a button**.
+So this module's own job stays read-only: it computes `LiveState` from the
+enforcer store and nothing else, never calls the service, and never mints
+or holds a credential. **A control that renders as operable and is not
+would be the right-typed lie as a button** — which is exactly why slice 8's
+engage path is NOT built here. It lives one layer up, in
+`onedoor.ui.killswitch_routes`, behind a THIRD, narrower credential
+(`ONEDOOR_ENGAGE_KEYS`) that `onedoor.ui.launcher` mints itself and hands to
+both processes — never the PDP's own admin credential, and never configured
+by an operator by default. That credential authenticates for exactly one
+(route, parameter) pair on the service (`POST /v1/killswitch` with
+`engaged: true`), refused everywhere else, which is what makes handing it
+to the UX safe in a way handing it the real admin key never would have
+been: reason 2 below is about the admin credential specifically, and still
+holds for it — it just no longer describes the only credential that could
+ever reach this route. Release still has no path from the UX at all, for
+either reason below, unchanged.
 
 ## What the switch does not stop, said on the page
 
@@ -78,14 +96,29 @@ DOES_NOT_STOP = (
 ratification is blocked has the wrong model of their own incident."""
 
 NO_CONTROL = (
-    "This Studio cannot engage or release the switch. The control lives on the decision "
-    "service, behind its own admin credential, and reaching it from here would need "
-    "either a second write path into the enforcer's database or the PDP's credential "
-    "inside a policy editor — the two things the split between these processes exists "
-    "to prevent. The state is shown; the switch is thrown where it is answerable."
+    "This session cannot engage or release the switch here. Releasing stays direct access "
+    "to the decision service's own admin endpoint, for every session, on purpose. Engaging "
+    "is available to a signed-in admin, under `onedoor ui`, after re-entering their "
+    "password — not from this session's own role, or not under this launcher."
 )
 """Read-only, with the reason. An absent control that is silently absent reads as a
 control that is missing by oversight."""
+
+CAN_ENGAGE = (
+    "Engaging here calls the decision service over its own narrow, engage-only "
+    "credential — never the admin key that could also release it or edit policy. "
+    "Releasing the switch is not offered here, for anyone: it stays direct access to the "
+    "service's own admin endpoint, unchanged by this control existing."
+)
+"""Shown instead of NO_CONTROL when this session may actually use the form above it."""
+
+ALREADY_ENGAGED = (
+    "Already engaged — there is nothing to engage. Releasing it stays direct access to "
+    "the decision service's own admin endpoint, as it always has been."
+)
+"""Shown instead of either of the above when this session could engage, but the switch
+is already held — offering an Engage button here would be an action with no effect to
+take, not a real choice."""
 
 WINDOWS = {
     "rate": ("actions", "day"),
