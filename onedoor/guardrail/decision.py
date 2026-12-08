@@ -593,15 +593,28 @@ def _decide_and_reserve(
                 "fail" if unresolved is not None else "pass",
             )
             if unresolved is not None:
-                approval_id = approvals.create(
-                    conn,
-                    request,
-                    config.approval_ttl_seconds,
-                    now,
-                    proposed_by=principal,
-                    thread_id=thread_id,
-                    tool_call_id=tool_call_id,
-                    policy_store=store,
+                # A prior try at this exact resume key may already have taken this
+                # same branch and created its own held approval, still pending --
+                # migration 0053's unique index allows only one in-flight row per
+                # (thread_id, tool_call_id, proposer), so inserting a second one
+                # unconditionally here raises rather than answering. Reuse the
+                # existing row instead of creating another.
+                existing, _other_in_flight, _own_expired = approvals.find_by_resume_key(
+                    conn, thread_id, tool_call_id, now, principal
+                )
+                approval_id = (
+                    int(existing["id"])
+                    if existing is not None
+                    else approvals.create(
+                        conn,
+                        request,
+                        config.approval_ttl_seconds,
+                        now,
+                        proposed_by=principal,
+                        thread_id=thread_id,
+                        tool_call_id=tool_call_id,
+                        policy_store=store,
+                    )
                 )
                 decision = _decision(
                     decision=Decision.PROPOSED,

@@ -53,6 +53,45 @@ def test_a_retry_at_the_same_key_holds_while_the_first_attempts_outcome_is_unkno
     )
 
 
+def test_a_third_try_at_the_same_key_holds_too_rather_than_erroring(
+    conn: Connection, config: EngineConfig
+) -> None:
+    """Review finding: step 3b calls `approvals.create()` unconditionally
+    every time it finds an unresolved `exec_intent`, with no check for an
+    approval already in flight at this exact resume key -- so a SECOND
+    hold (the second try above) creates a pending approval, and while that
+    is still pending, a THIRD try at the same key finds the same
+    unresolved `exec_intent` and calls `create()` again. Migration 0053's
+    unique index on `(thread_id, tool_call_id, proposer)` for in-flight
+    states refuses the second insert, and nothing caught it -- an
+    unhandled `sqlite3.IntegrityError`, never an answer, where the action
+    simply never ran."""
+    first = _decide(conn, config)
+    assert isinstance(first, PermittedIntent)
+
+    second = _decide(conn, config)
+    assert isinstance(second, ActionResult)
+    assert second.decision.reason_code == CheckId.OUTCOME_UNKNOWN_HOLD
+    assert second.approval_id is not None
+
+    third = _decide(conn, config)
+    assert isinstance(third, ActionResult), (
+        f"a third try at the same resume key must end in an answer, not raise: {third!r}"
+    )
+    assert third.decision.decision == Decision.PROPOSED
+    assert third.decision.reason_code == CheckId.OUTCOME_UNKNOWN_HOLD
+    assert third.approval_id == second.approval_id, (
+        "a third try must reuse the SAME held approval, never create a second one"
+    )
+
+    pending = conn.execute(
+        "SELECT COUNT(*) AS n FROM approvals WHERE thread_id=? AND tool_call_id=? "
+        "AND state='pending'",
+        (THREAD, CALL),
+    ).fetchone()["n"]
+    assert pending == 1, "exactly one pending approval must exist at this resume key"
+
+
 def test_a_retry_at_the_same_key_proceeds_once_the_first_outcome_is_reported(
     conn: Connection, config: EngineConfig
 ) -> None:
