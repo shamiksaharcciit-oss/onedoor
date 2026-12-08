@@ -458,6 +458,18 @@ class SetupCode:
         self._consumed = True
         return True
 
+    def restore(self) -> None:
+        """Undo a `consume()` that already returned `True` -- the one
+        legitimate use: the caller consumed the code, then the account
+        create it was gating raised `TooBusy` before writing anything to
+        the database at all, so no account exists and a second attempt
+        with the SAME code is not a reuse of anything -- it is the first
+        attempt that actually succeeds. Never called after `create()`
+        itself has written: `AccountError` (duplicate, bad input) means
+        setup is done or was never going to succeed with this candidate
+        either way, not a reason to hand the code back."""
+        self._consumed = False
+
 
 def main(argv: list[str] | None = None) -> int:
     """`python -m onedoor.accounts reset-password <username>` (design note

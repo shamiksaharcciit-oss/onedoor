@@ -23,6 +23,7 @@ next request too -- both read from `AccountStore`, never from
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import MutableMapping
 from typing import TYPE_CHECKING, Any
 
@@ -108,11 +109,17 @@ def install_role_gate(
         if not roles.satisfies(account.role, required):
             return JSONResponse(status_code=403, content={"detail": "insufficient role"})
 
-        # Available to the route handler itself (e.g. the ratify routes need to
-        # know WHO, not just that the role check already passed) without a
-        # second cookie/session-store lookup -- request.state is Starlette's
-        # own documented mechanism for middleware to hand something forward.
-        request.state.onedoor_session = session
+        # Found on review: a handler reading `session.role` directly (e.g.
+        # `/state`'s own `can_engage`) saw the role cached at SIGN-IN time,
+        # the same staleness this gate's own account re-read above already
+        # fixed for the ROLE-GATE'S OWN check -- a demoted admin still saw
+        # the Engage control on `/state` until signing out and back in, even
+        # though role_gate itself would already refuse an admin-only POST
+        # from that same session. Rebuilding the session with the just-read
+        # `account.role` before handing it to the route means every reader
+        # of `request.state.onedoor_session.role` sees the live role too,
+        # not only this gate's own check.
+        request.state.onedoor_session = dataclasses.replace(session, role=account.role)
         return await call_next(request)
 
     return app

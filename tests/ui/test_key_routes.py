@@ -52,6 +52,8 @@ def _app_and_state(
         accounts_store=accounts_store,
         setup_code=SetupCode.generate(),
         sessions=sessions,
+        signin_backoff=step_up_backoff,
+        rate_limiter=rate_limiter,
     )
     install_key_routes(
         app,
@@ -129,6 +131,47 @@ def test_creating_a_key_requires_the_right_step_up_password(tmp_path) -> None:
         )
         assert resp.status_code == 403
         assert key_store.list_all() == []
+    finally:
+        key_store_conn.close()
+        state.close()
+
+
+def test_a_step_up_failure_and_a_signin_failure_share_one_backoff(tmp_path) -> None:
+    """Review ask: `/signin` and both step-up checks share ONE
+    per-username `Backoff` (and one global `RateLimiter`) -- before this
+    fix, `/signin` had its own, separate pair from step-up's, so a
+    failure at one surface never counted against the other, even though
+    both are the same password-guessing defense against the same
+    account."""
+    backoff = Backoff(cap_seconds=60.0)
+    app, state, key_store_conn, key_store, sessions, accounts_store = _app_and_state(
+        tmp_path, rate_limiter=RateLimiter(capacity=1000, period=1.0), step_up_backoff=backoff
+    )
+    try:
+        session = sessions.create(username="alice", role="admin")
+        client = TestClient(app)
+        client.cookies.set(SESSION_COOKIE, session.session_id)
+        csrf = _extract_csrf(client.get("/keys").text)
+
+        step_up_fail = client.post(
+            "/keys",
+            data={"csrf_token": csrf, "role": "decide", "label": "x", "password": "wrong"},
+        )
+        assert step_up_fail.status_code == 403
+
+        signin_client = TestClient(app)
+        signin_page = signin_client.get("/signin")
+        signin_csrf = _extract_csrf(signin_page.text)
+        signin_attempt = signin_client.post(
+            "/signin",
+            data={
+                "csrf_token": signin_csrf,
+                "username": "alice",
+                "password": ADMIN_PASSWORD.decode("utf-8"),
+            },
+        )
+        assert signin_attempt.status_code == 429
+        assert "too many attempts" in signin_attempt.text
     finally:
         key_store_conn.close()
         state.close()

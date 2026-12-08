@@ -81,6 +81,35 @@ def test_an_admin_session_sees_the_engage_control(tmp_path) -> None:
         state.close()
 
 
+def test_a_demoted_admins_session_loses_the_engage_control_on_the_next_request(
+    tmp_path,
+) -> None:
+    """Review ask: role_gate hands handlers the REFRESHED role, not the
+    role a session cached at sign-in -- before this fix, `/state`'s own
+    `can_engage` read `session.role` directly, which role_gate's rebuilt
+    session object did not touch, so a demoted admin kept seeing the
+    Engage form (though role_gate's own route-level check already
+    refused an admin-only POST from that same session -- this is about
+    what a role-wide route like `/state` sees, not route access itself)."""
+    app, state, sessions, accounts_store = _app_and_state(tmp_path)
+    try:
+        session = sessions.create(username="alice", role="admin")
+        client = TestClient(app)
+        client.cookies.set(SESSION_COOKIE, session.session_id)
+
+        first = client.get("/state")
+        assert first.status_code == 200
+        assert "/state/engage" in first.text
+
+        accounts_store.set_role("alice", "operator", actor="test")
+
+        second = client.get("/state")
+        assert second.status_code == 200
+        assert "/state/engage" not in second.text
+    finally:
+        state.close()
+
+
 def test_an_operator_session_does_not_see_the_engage_control(tmp_path) -> None:
     app, state, sessions, accounts_store = _app_and_state(tmp_path)
     try:

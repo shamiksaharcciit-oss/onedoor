@@ -30,12 +30,39 @@ def _app() -> FastAPI:
     return app
 
 
-def test_expected_hosts_names_both_loopback_forms() -> None:
-    assert expected_hosts(PORT) == {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+def test_expected_hosts_names_all_three_loopback_forms() -> None:
+    assert expected_hosts(PORT) == {
+        f"127.0.0.1:{PORT}",
+        f"localhost:{PORT}",
+        f"[::1]:{PORT}",
+    }
 
 
 def test_expected_origins_is_http_only_for_each_expected_host() -> None:
-    assert expected_origins(PORT) == {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
+    assert expected_origins(PORT) == {
+        f"http://127.0.0.1:{PORT}",
+        f"http://localhost:{PORT}",
+        f"http://[::1]:{PORT}",
+    }
+
+
+def test_ipv6_loopback_is_accepted_the_same_as_the_other_two_forms() -> None:
+    """Review ask: `require_loopback` and this guard must agree on `::1`
+    -- `onedoor.studio.server.require_loopback` already accepts it as a
+    bind choice, but this guard's own `Host`/`Origin` allowlist never
+    did, so a listener actually bound to `::1` would have refused every
+    real request reaching it (a browser connecting to
+    `http://[::1]:<port>/` sends `Host: [::1]:<port>`, the bracketed
+    form, which never matched anything here before this fix)."""
+    client = TestClient(_app())
+    get_resp = client.get("/ping", headers={"host": f"[::1]:{PORT}"})
+    assert get_resp.status_code == 200
+
+    post_resp = client.post(
+        "/write",
+        headers={"host": f"[::1]:{PORT}", "origin": f"http://[::1]:{PORT}"},
+    )
+    assert post_resp.status_code == 200
 
 
 def test_the_legitimate_same_origin_get_passes() -> None:

@@ -81,17 +81,20 @@ def main(argv: list[str] | None = None) -> int:
             )
 
         sessions = SessionStore()
-        # Shared across every password check this process makes outside of
-        # `/signin` itself -- step-up on the key-management screen and on
-        # the kill-switch engage control. Found missing entirely on review:
-        # neither screen throttled its own step-up check at all, the one
-        # password-guessing surface in this process with no defense. ONE
-        # global `RateLimiter` (a spray across many distinct usernames) and
-        # ONE per-username `Backoff` (repeated guessing against one),
-        # shared by both routers below rather than each getting its own,
-        # independent budget.
-        rate_limiter = RateLimiter(capacity=20, period=1.0)
-        step_up_backoff = Backoff()
+        # Shared across EVERY password check this process makes --
+        # `/signin` itself, step-up on the key-management screen, and
+        # step-up on the kill-switch engage control. Found on review:
+        # `/signin` had its own `RateLimiter`/`Backoff`, separate from
+        # step-up's own pair added for the previous round's review --
+        # two independent budgets for the SAME password-guessing surface,
+        # so failures split across signin and step-up (fail at /signin,
+        # then immediately retry the same username at step-up) never
+        # added up against either throttle alone. ONE global `RateLimiter`
+        # (a spray across many distinct usernames) and ONE per-username
+        # `Backoff` (repeated guessing against one), shared by all three
+        # routers below.
+        password_rate_limiter = RateLimiter(capacity=20, period=1.0)
+        password_backoff = Backoff()
         app = create_app(state)
         install_auth_routes(
             app,
@@ -99,6 +102,8 @@ def main(argv: list[str] | None = None) -> int:
             accounts_store=accounts_store,
             setup_code=setup_code,
             sessions=sessions,
+            signin_backoff=password_backoff,
+            rate_limiter=password_rate_limiter,
         )
         # Middleware order matters here: the LAST one installed runs FIRST on
         # an incoming request (each wraps the ones already there). role_gate
@@ -115,8 +120,8 @@ def main(argv: list[str] | None = None) -> int:
             accounts_store=accounts_store,
             key_store=key_store,
             audit_conn=state.studio,
-            rate_limiter=rate_limiter,
-            step_up_backoff=step_up_backoff,
+            rate_limiter=password_rate_limiter,
+            step_up_backoff=password_backoff,
         )
         # The engage-only kill-switch credential (slice 8): read from THIS
         # process's own environment, never from a CLI argument -- the same
@@ -133,8 +138,8 @@ def main(argv: list[str] | None = None) -> int:
             accounts_store=accounts_store,
             service_base_url=f"http://{args.service_host}:{args.service_port}",
             engage_key=engage_key,
-            rate_limiter=rate_limiter,
-            step_up_backoff=step_up_backoff,
+            rate_limiter=password_rate_limiter,
+            step_up_backoff=password_backoff,
         )
         install_role_gate(app, port=args.port, sessions=sessions, accounts_store=accounts_store)
         install_pre_setup_gate(app, accounts_store=accounts_store)

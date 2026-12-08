@@ -46,7 +46,17 @@ if TYPE_CHECKING:  # pragma: no cover - resolved by the type checker, not at run
     from fastapi.responses import Response
 
 _STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-_ALLOWED_HOST_NAMES = ("127.0.0.1", "localhost")
+_ALLOWED_HOST_NAMES = ("127.0.0.1", "localhost", "[::1]")
+"""Found on review: `onedoor.studio.server.require_loopback` accepts
+`::1` (its own docstring says so: "a deployer can choose `::1` over
+`127.0.0.1`"), but this list never did -- a listener actually bound to
+`::1` would refuse EVERY real request, since a browser or client
+connecting to `http://[::1]:<port>/` sends `Host: [::1]:<port>` (RFC
+3986's bracket notation for a literal IPv6 address), which never
+matched anything here. `[::1]` is already the correctly bracketed form
+`f"{name}:{port}"` below needs for the `Host` header, and `f"http://
+{host}"` needs for `Origin` -- no special-casing required beyond
+listing it."""
 
 
 def expected_hosts(port: int) -> frozenset[str]:

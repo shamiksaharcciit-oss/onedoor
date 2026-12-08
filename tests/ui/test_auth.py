@@ -222,6 +222,59 @@ def test_setup_with_a_bad_username_does_not_burn_the_code_either(
     assert accounts_store.get("alice") is not None
 
 
+def test_setup_restores_the_code_when_create_raises_too_busy_after_consuming_it(
+    accounts_store, setup_code, monkeypatch
+) -> None:
+    """Review ask: the setup code must not be burned when `create()`
+    raises `TooBusy` AFTER the code was already consumed -- nothing was
+    ever written to the database in that case (the hash-capacity gate
+    refused before `create()`'s own write), so a retry with the SAME
+    code is the first attempt that actually succeeds, not a reuse."""
+    from onedoor.accounts import TooBusy
+
+    real_create = accounts_store.create
+    calls = {"n": 0}
+
+    def _flaky_create(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise TooBusy("simulated hashing-capacity refusal")
+        return real_create(*args, **kwargs)
+
+    monkeypatch.setattr(accounts_store, "create", _flaky_create)
+    client = TestClient(_bare_app(accounts_store, setup_code))
+    page = client.get("/setup")
+    token = _extract_csrf(page.text)
+
+    busy = client.post(
+        "/setup",
+        data={
+            "csrf_token": token,
+            "code": setup_code.code,
+            "username": "alice",
+            "password": "correct horse battery staple",
+        },
+    )
+    assert busy.status_code == 503
+    assert accounts_store.get("alice") is None
+
+    page = client.get("/setup")
+    token = _extract_csrf(page.text)
+    good = client.post(
+        "/setup",
+        data={
+            "csrf_token": token,
+            "code": setup_code.code,
+            "username": "alice",
+            "password": "correct horse battery staple",
+        },
+        follow_redirects=False,
+    )
+    assert good.status_code == 303
+    assert accounts_store.get("alice") is not None
+    assert calls["n"] == 2
+
+
 # --- /signin -------------------------------------------------------------------------
 
 

@@ -231,6 +231,14 @@ def install_auth_routes(
                 content=_page("onedoor setup", _error_html(str(exc))), status_code=400
             )
         except TooBusy:
+            # Found on review: the code was already consumed above, but
+            # nothing was written to the database -- `_scrypt`'s own
+            # `_HASH_GATE` refused before `create()`'s own `with
+            # tx(...)` block ever opened. Restoring it means a legitimate
+            # retry gets to use the SAME code rather than needing a
+            # restart of `onedoor ui` for a fresh one, over a transient
+            # hashing-capacity refusal that created nothing.
+            setup_code.restore()
             return HTMLResponse(
                 content=_page(
                     "onedoor setup", _error_html("too busy right now; try again shortly")

@@ -320,6 +320,13 @@ def test_setup_code_expires(monkeypatch: pytest.MonkeyPatch) -> None:
     assert code.consume(code.code) is False
 
 
+def test_setup_code_restore_lets_the_same_code_consume_again() -> None:
+    code = SetupCode.generate()
+    assert code.consume(code.code) is True
+    code.restore()
+    assert code.consume(code.code) is True, "restored, the same code must consume once more"
+
+
 # --- the global hashing-memory DoS defenses (ruled on review) -------------------------
 
 
