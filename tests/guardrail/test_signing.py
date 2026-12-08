@@ -13,6 +13,9 @@ for it. So the in-store match is `self_consistent` — named, real, and not veri
 
 from __future__ import annotations
 
+import importlib.util
+import subprocess
+import sys
 from decimal import Decimal
 from pathlib import Path
 from sqlite3 import Connection
@@ -26,6 +29,8 @@ from onedoor.guardrail.models import Bounds, Policy, Tier
 from onedoor.guardrail.receipt import Status, verify_decision
 from onedoor.store.db import tx
 from tests.conftest import FROZEN_NOW, make_request
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _keyfile(tmp_path: Path, name: str = "signing") -> Path:
@@ -326,10 +331,124 @@ def test_a_forged_key_row_planted_under_the_trusted_id_must_not_verify(
 
     forged = _latest(conn)
     result = verify_decision(conn, forged, trusted_key_id=trusted_key_id).by_name("signature")
-    assert result.status is not Status.VERIFIED, (
-        "a forged key row planted under the trusted id must never report verified -- "
-        f"got {result.status!r}: {result.detail!r}"
+    assert result.status is Status.FAILED, (
+        "a forged key row planted under the trusted id must FAIL, specifically -- not "
+        "merely avoid VERIFIED (UNVERIFIABLE or SELF_CONSISTENT would also satisfy a "
+        "looser check, and would be the wrong word for a row the keyring itself says "
+        f"is forged) -- got {result.status!r}: {result.detail!r}"
     )
+
+
+def _oldest_signing_revision() -> str:
+    """The id of the commit that first introduced `onedoor/guardrail/signing.py`
+    -- found, not cited: a commit id is this process's own internal history, so
+    this looks it up through `git log` rather than naming one as a literal in
+    this file's own source (`scripts/check_shipped_text.py`'s own `commit_id`
+    category is exactly what a hardcoded id here would be)."""
+    out = subprocess.run(
+        ["git", "log", "--follow", "--format=%H", "--", "onedoor/guardrail/signing.py"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    revisions = out.splitlines()
+    assert revisions, "onedoor/guardrail/signing.py has no history at all -- cannot be right"
+    return revisions[-1]
+
+
+def _load_era_signing_module(write_dir: Path, rev: str) -> object:
+    """`onedoor/guardrail/signing.py` as it stood at `rev`, loaded as its own
+    isolated module and run for real -- same technique as
+    `tests/studio/test_schema_4_downgrade_refusal.py`'s `_load_main_store_module`."""
+    source = subprocess.run(
+        ["git", "show", f"{rev}:onedoor/guardrail/signing.py"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert "def key_id_for(public_bytes: bytes) -> str:" in source
+
+    module_name = "onedoor_guardrail_signing_oldest_rev_for_backcompat_test"
+    module_path = write_dir / f"{module_name}.py"
+    module_path.write_text(source, encoding="utf-8")
+
+    spec = importlib.util.spec_from_file_location(module_name, module_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        del sys.modules[module_name]
+        raise
+    return module
+
+
+def test_a_key_registered_the_way_the_oldest_signing_era_release_derived_it_still_verifies(
+    conn: Connection, config: EngineConfig, tmp_path: Path
+) -> None:
+    """The forged-row fix above only works for GENUINE data if `key_id_for`'s own
+    format has never drifted: a release that derived a `key_id` one way, read back
+    by a release that derives it another way, would now report a perfectly
+    genuine historic row as FAILED -- a regression the tightened check could
+    introduce, which is exactly what this proves it does not.
+
+    The commit that introduced signing at all (the CHANGELOG's own evidence-pillar
+    release, the first to ship `verify_decision`'s `trusted_key_id` check) is the
+    oldest of only a handful this file's own history has ever had -- the rest
+    are a SQL-placeholder-dialect change to `register_public_key`'s own `INSERT`
+    (not to `key_id_for`) and a citation-wording change to docstrings only, found
+    the same way `_oldest_signing_revision` finds the one this test actually
+    loads. Every signing-era release since shipped either that original
+    `key_id_for`/`sign`/`verify_signature` or a docstring-only descendant of it --
+    so the oldest one, loaded here and RUN, not merely read, stands in for all of
+    them.
+    """
+    era = _load_era_signing_module(tmp_path, _oldest_signing_revision())
+    try:
+        _policy(conn)
+        with tx(conn):
+            chain.enable(conn)  # chaining on, auto-signing off: the row is signed below by hand
+        _decide(conn, config)
+        unsigned = _latest(conn)
+        assert unsigned["row_hash"] is not None
+        assert unsigned["sig"] is None
+
+        era_key = era.load_private_key(str(_keyfile(tmp_path, "era-0.5.0")))
+        era_public = era.public_bytes_of(era_key)
+
+        # The crux: today's derivation of this exact key's id must equal the id the
+        # 0.5.0-era module itself derived for it -- not assumed equal, computed twice.
+        assert signing.key_id_for(era_public) == era_key.key_id
+
+        with tx(conn):
+            registered_key_id = era.register_public_key(
+                conn, era_public, FROZEN_NOW, note="genuinely run 0.5.0-era registration"
+            )
+        assert registered_key_id == era_key.key_id
+
+        era_signature_hex = era_key.sign(str(unsigned["row_hash"]))
+        with tx(conn):
+            conn.execute("DROP TRIGGER actions_audit_no_update")
+            conn.execute(
+                "UPDATE actions_audit SET sig=?, key_id=? WHERE id=?",
+                (era_signature_hex, era_key.key_id, int(unsigned["id"])),
+            )
+            conn.execute(
+                "CREATE TRIGGER actions_audit_no_update BEFORE UPDATE ON actions_audit "
+                "BEGIN SELECT RAISE(ABORT, 'actions_audit is append-only'); END"
+            )
+
+        signed = _latest(conn)
+        result = verify_decision(conn, signed, trusted_key_id=era_key.key_id).by_name("signature")
+        assert result.status is Status.VERIFIED, (
+            "a row genuinely signed and registered by the oldest signing-era release's "
+            f"own code must still verify today -- got {result.status!r}: {result.detail!r}"
+        )
+    finally:
+        sys.modules.pop(era.__name__, None)
 
 
 # --- Rotation ---------------------------------------------------------------------
