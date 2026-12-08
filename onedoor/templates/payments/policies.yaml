@@ -119,9 +119,13 @@ policies:
       strict_params: true
 
   # --- reading ---------------------------------------------------------------------
-  # Observe tier: recorded, never executed. Reads move no money and carry no effect.
+  # Observe tier: audited, never a permit. Reads move no money and carry no effect.
+  # `dry_run: false` because `dry_run` defaults true for every tier, this one included --
+  # left at the default here would silently rehearse the read forever, never actually
+  # running it.
   - action_type: ledger.read
     tier: 0
+    dry_run: false
     bounds:
       required: [account_id]
       strict_params: true

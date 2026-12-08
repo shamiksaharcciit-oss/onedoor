@@ -38,7 +38,7 @@ fitted to the finding*. The rule is that the demo may run when these results,
 
 - **kind:** `fixture`
 - **name:** `onedoor.studio.proposer.FixtureProposer`
-- **pack_digest:** `0327292ab66088147d6e829bd2479f4f27681dca9ecdafceebf7d320b9146c9f`
+- **pack_digest:** `583cfaca74611a29269caf509a8b8e521b9e833027efeb2061b00fec2a83e58e`
 - **rules_digest:** `507a8467f0c9b4e729a7538a8753c340b652c86a4559070b22eff6447e891b1b`
 - **version:** `1`
 

@@ -27,6 +27,7 @@ def _policies(tmp_path: Path) -> Path:
                     {
                         "action_type": "mcp.get_weather",
                         "tier": 0,
+                        "dry_run": False,
                         "sequence": {"tag_as": "untrusted_content"},
                     },
                     {
@@ -202,6 +203,7 @@ def test_a_tier_0_mapped_action_is_itself_held_by_a_matching_sequence_rule(
                     {
                         "action_type": "mcp.get_weather",
                         "tier": 0,
+                        "dry_run": False,
                         "sequence": {"tag_as": "untrusted_content"},
                     },
                     {

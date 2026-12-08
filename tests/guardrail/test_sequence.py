@@ -40,6 +40,7 @@ def _tagged_read_policy(conn: Connection) -> None:
         Policy(
             action_type=READ,
             tier=Tier.OBSERVE,
+            dry_run=False,  # live: `Policy.dry_run` defaults True for every tier, OBSERVE included
             sequence=SequencePolicy(tag_as="untrusted_content"),
         ),
     )

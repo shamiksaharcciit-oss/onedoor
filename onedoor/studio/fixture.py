@@ -130,6 +130,7 @@ def _policies() -> tuple[list[Policy], list[EffectPolicy]]:
         Policy(
             action_type="docs.read",
             tier=Tier.OBSERVE,
+            dry_run=False,  # live: `Policy.dry_run` defaults True for every tier, OBSERVE included
             bounds=Bounds(strict_params=False),
         ),
         Policy(

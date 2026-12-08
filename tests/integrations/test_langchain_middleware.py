@@ -42,6 +42,7 @@ from onedoor.store.db import Connection, Database, tx
 
 PAID: list[float] = []
 READS: list[str] = []
+REHEARSED_READS: list[str] = []
 
 
 @pytest.fixture
@@ -90,6 +91,14 @@ def send_wire_large(beneficiary: str, amount_eur: float) -> str:
 def check_balance(account_id: str) -> str:
     """A tier-0 read: nothing to confirm, nothing to undo."""
     READS.append(account_id)
+    return f"balance for {account_id}: 1000.00 EUR"
+
+
+@tool
+def check_balance_rehearsed(account_id: str) -> str:
+    """A tier-0 read whose policy is in dry-run: a rehearsal, never actually
+    called -- this list staying empty is the whole assertion."""
+    REHEARSED_READS.append(account_id)
     return f"balance for {account_id}: 1000.00 EUR"
 
 
@@ -142,7 +151,19 @@ def _seed(conn: Connection) -> None:
     policy_loader.upsert(
         conn,
         Policy(
-            action_type="tool.check_balance", tier=Tier.OBSERVE, bounds=Bounds(strict_params=False)
+            action_type="tool.check_balance",
+            tier=Tier.OBSERVE,
+            dry_run=False,  # live: `Policy.dry_run` defaults True for every tier, OBSERVE included
+            bounds=Bounds(strict_params=False),
+        ),
+    )
+    policy_loader.upsert(
+        conn,
+        Policy(
+            action_type="tool.check_balance_rehearsed",
+            tier=Tier.OBSERVE,
+            dry_run=True,
+            bounds=Bounds(strict_params=False),
         ),
     )
     policy_loader.upsert(
@@ -217,6 +238,7 @@ def _granted(
 def _clear() -> None:
     PAID.clear()
     READS.clear()
+    REHEARSED_READS.clear()
 
 
 def test_permitted_call_executes_and_is_reported(agent_conn: Connection) -> None:
@@ -272,6 +294,53 @@ def test_a_tier_0_observe_read_actually_runs(agent_conn: Connection) -> None:
     assert [r[0] for r in rows] == ["decision"], (
         "OBSERVE's one-shot audit row is the complete record -- no exec_intent/exec_result"
     )
+
+
+def test_a_rehearsed_tier_0_read_never_actually_runs(agent_conn: Connection) -> None:
+    """Review finding, on the fix just above: checking `Decision.EXECUTED`
+    alone is not enough to know a verdict is the tier-0 OBSERVE case that fix
+    exists for. A policy in dry-run (`detail="would have executed"`) is a
+    rehearsal, at every other tier -- `_decide` must say so for OBSERVE too,
+    and this middleware must still refuse to run the handler for it, the same
+    way it already refuses a tier-1+ rehearsal."""
+    _seed(agent_conn)
+    agent = create_agent(
+        model=_model(
+            AIMessage(
+                content="",
+                tool_calls=[_call("check_balance_rehearsed", {"account_id": "A1"}, "c1")],
+            ),
+            AIMessage(content="done"),
+        ),
+        tools=[check_balance_rehearsed],
+        middleware=[OneDoorMiddleware(agent_conn, _config())],
+    )
+    out = agent.invoke({"messages": [("user", "check A1")]})
+    assert REHEARSED_READS == [], "a rehearsal must not actually read"
+    texts = [m.content for m in out["messages"] if isinstance(m.content, str)]
+    assert any("dry_run" in t for t in texts), texts
+
+
+@pytest.mark.asyncio
+async def test_a_rehearsed_tier_0_read_never_actually_runs_async(agent_conn: Connection) -> None:
+    """Same case as `test_a_rehearsed_tier_0_read_never_actually_runs`, off the
+    event loop -- `awrap_tool_call` has its own copy of the same guard."""
+    _seed(agent_conn)
+    agent = create_agent(
+        model=_model(
+            AIMessage(
+                content="",
+                tool_calls=[_call("check_balance_rehearsed", {"account_id": "A1"}, "c1")],
+            ),
+            AIMessage(content="done"),
+        ),
+        tools=[check_balance_rehearsed],
+        middleware=[OneDoorMiddleware(agent_conn, _config())],
+    )
+    out = await agent.ainvoke({"messages": [("user", "check A1")]})
+    assert REHEARSED_READS == [], "a rehearsal must not actually read"
+    texts = [m.content for m in out["messages"] if isinstance(m.content, str)]
+    assert any("dry_run" in t for t in texts), texts
 
 
 def test_last_decision_ref_is_exposed_after_a_permitted_call(agent_conn: Connection) -> None:

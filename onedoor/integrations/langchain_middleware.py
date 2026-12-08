@@ -56,6 +56,7 @@ from onedoor.guardrail.models import (
     DecisionRef,
     Outcome,
     Source,
+    Tier,
 )
 from onedoor.store.clock import now_utc
 
@@ -302,6 +303,22 @@ class OneDoorMiddleware(_BASE):  # type: ignore[misc,valid-type]
             message = self._REF_REFUSALS.get(status or "", "the approval is not approved.")
         return self._tool_message(request, f"onedoor: '{name}' was not resumed: {message}")
 
+    @staticmethod
+    def _is_tier0_observed_read(outcome: Any) -> bool:
+        """`Decision.EXECUTED` alone is not this case: it is also what a
+        dry-run policy reaching here would carry if `_decide` ever reported a
+        rehearsal that way (it does not -- a dry run is `Decision.DRY_RUN` --
+        but relying on the one enum value a tier-1+ permit's `PermittedIntent`
+        branch above can never produce is relying on an absence, not a
+        presence). `effective_tier == Tier.OBSERVE` is the actual fact this
+        branch exists for: a tier-0 read, audited and returned by `_decide`
+        with nothing left to settle. Checked together, so a verdict this
+        shape does not exist for yet cannot silently start taking this path."""
+        return bool(
+            outcome.decision.decision == Decision.EXECUTED
+            and outcome.decision.effective_tier == Tier.OBSERVE
+        )
+
     def _run(self, intent: PermittedIntent, request: ToolCallRequest, handler: Any) -> Any:
         try:
             result = handler(request)
@@ -440,7 +457,7 @@ class OneDoorMiddleware(_BASE):  # type: ignore[misc,valid-type]
         outcome = self._decide(request)
         if isinstance(outcome, PermittedIntent):
             return self._run(outcome, request, handler)
-        if outcome.decision.decision == Decision.EXECUTED:
+        if self._is_tier0_observed_read(outcome):
             # A tier-0 OBSERVE read: `_decide` already audited and returned it
             # (CONFORMANCE.md step 5) -- never a proposal or a reservation, so
             # there is no intent to settle and no `_report` call, the same way
@@ -477,7 +494,7 @@ class OneDoorMiddleware(_BASE):  # type: ignore[misc,valid-type]
                 self._report, outcome, True, {"result": str(result)[:500]}, None
             )
             return result
-        if outcome.decision.decision == Decision.EXECUTED:
+        if self._is_tier0_observed_read(outcome):
             # Same tier-0 OBSERVE case as `wrap_tool_call` above.
             return await handler(request)
         if outcome.decision.decision == Decision.PROPOSED:

@@ -27,6 +27,7 @@ def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TestClient:
                     {
                         "action_type": "demo.read",
                         "tier": 0,
+                        "dry_run": False,
                         "sequence": {"tag_as": "untrusted_content"},
                     },
                     {

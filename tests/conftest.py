@@ -32,7 +32,12 @@ FROZEN_NOW = datetime(2026, 7, 5, 12, 0, 0, tzinfo=UTC)
 def _seed_test_policies(conn: Connection) -> None:
     """Extra policies used only by tests (Tier 0/2 + fail-soft targets)."""
     extras = [
-        Policy(action_type="demo.read", tier=Tier.OBSERVE, bounds=Bounds(strict_params=False)),
+        Policy(
+            action_type="demo.read",
+            tier=Tier.OBSERVE,
+            dry_run=False,  # live: `Policy.dry_run` defaults True for every tier, OBSERVE included
+            bounds=Bounds(strict_params=False),
+        ),
         Policy(
             action_type="demo.tier2",
             tier=Tier.AUTO_CAPPED,

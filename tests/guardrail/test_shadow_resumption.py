@@ -333,7 +333,7 @@ def test_resume_approvals_row_matches_pinned_pre_fix_shape(
     assert row["connector_ok"] == 1
     assert row["reason_code"] == "passed"
     assert row["decision_digest"] == (
-        "sha256:5ff32a62017d46035b32f33e52affc8f375a966b6044b5fb87ef37de0ba8c007"
+        "sha256:d2973ffe68e91525de5acc362e6549720bf1fb17e8730115095c30eb7658784f"
     )
 
 
@@ -400,7 +400,7 @@ def test_a_mandate_resumptions_row_matches_pinned_pre_fix_shape(
     assert row["connector_ok"] == 1
     assert row["reason_code"] == "passed"
     assert row["decision_digest"] == (
-        "sha256:5588a5b3b6f2d6a5dcef921292713766cae71bf0c4ee63a9a7c38c9a925a0e34"
+        "sha256:5a4c64707312de7c06d8c02691fe8659ca127027dd9e5d0b6f456d2ac45b8e2b"
     )
 
 
@@ -451,7 +451,7 @@ def test_an_approval_ref_resumptions_row_matches_pinned_pre_fix_shape(
     assert row["connector_ok"] == 1
     assert row["reason_code"] == "passed"
     assert row["decision_digest"] == (
-        "sha256:0ef24a3c732cf4910ffb4e7cf454836adc4adaf1e259eb83ef713b0b7adbd209"
+        "sha256:fbbb98d765a640d702498aeac0aba20c44c35f6218340233cb62b62a0316f1c9"
     )
 
 
@@ -499,7 +499,7 @@ def test_an_approved_overrides_row_matches_pinned_pre_fix_shape(
     assert row["decision"] == "executed"
     assert row["reason_code"] == "passed"
     assert row["decision_digest"] == (
-        "sha256:6478f04d018242ff181b4b13cba7603038b6098e3590636c6db70f7d3940fb67"
+        "sha256:0139988b995cd23f8eef0867ac6e2ecf93285aa672609c038baa20a8496816d3"
     )
 
 

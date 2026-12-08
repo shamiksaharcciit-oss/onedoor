@@ -414,6 +414,13 @@ def _decide_and_reserve(
         policy = store.get(conn, request.action_type)
         nominal_tier = policy.tier
 
+        # Evaluated once, for every tier: "a rehearsal must not spend a real
+        # budget" (step 8 below) applies just as much to a tier-0 read as to a
+        # tier-1+ permit -- computed here, before either early-return reads
+        # it, so OBSERVE and the Auto path agree on exactly the same fact
+        # rather than each computing (and risking drifting from) their own.
+        is_dry = policy.dry_run or (policy.dry_run_until is not None and now < policy.dry_run_until)
+
         # 2b. EFFECT RESOLUTION — declared labels plus deterministic parameter
         #     rules (a generic tool's effect can depend on its arguments).
         effects: list[str] = list(policy.effects)
@@ -1035,12 +1042,29 @@ def _decide_and_reserve(
         #    `sequence.tag_as` here, since it has no later settlement step (no
         #    `PermittedIntent`, no `report_result` call) the
         #    way a tier-1+ permit's own tagging rides on.
+        #
+        #    Dry-run is checked here too, not only on the Auto path below: "a
+        #    rehearsal must not spend a real budget" (step 8's own words) is
+        #    just as true of a tier-0 read's real side effects (a GET against
+        #    a live system, a query against a production replica) as of a
+        #    tier-1+ permit's budget -- `dry_run` configured on an OBSERVE
+        #    policy must rehearse, not actually read, the same as everywhere
+        #    else `dry_run` appears.
         if effective_tier == Tier.OBSERVE:
+            trace.add(
+                "dry_run",
+                "a policy in dry-run rehearses rather than executes, tier 0 included",
+                "not dry_run and (dry_run_until is None or now >= dry_run_until)",
+                "dry_run" if is_dry else "live",
+                "fail" if is_dry else "pass",
+            )
             decision = _decision(
-                decision=Decision.EXECUTED,
+                decision=Decision.DRY_RUN if is_dry else Decision.EXECUTED,
                 effective_tier=Tier.OBSERVE,
                 nominal_tier=nominal_tier,
-                reason_code=CheckId.OBSERVE,
+                reason_code=CheckId.DRY_RUN if is_dry else CheckId.OBSERVE,
+                dry_run=is_dry,
+                detail="would have executed" if is_dry else "",
             )
             aid = _audit_append(
                 decision,
@@ -1051,8 +1075,16 @@ def _decide_and_reserve(
                 evaluation_trace_json=trace.to_json(),
                 resumes_audit_id=resumes_audit_id,
             )
-            bus.publish(conn, "action.observed", {"request_id": str(request.request_id)})
-            if policy.sequence is not None and request.session_id is not None:
+            bus.publish(
+                conn,
+                "action.dry_run" if is_dry else "action.observed",
+                {"request_id": str(request.request_id)},
+            )
+            # A rehearsed read must not feed the sequence tracker either --
+            # same reasoning as the budget it must not spend: a rehearsal
+            # event would corrupt a later `count_over`/`after_tag` match
+            # against events that never really happened.
+            if not is_dry and policy.sequence is not None and request.session_id is not None:
                 sequence.record_event(
                     conn,
                     session_id=request.session_id,
@@ -1496,8 +1528,9 @@ def _decide_and_reserve(
         # --- Auto path (Tier 1, Tier 2, or approved override) ---
 
         # 8. DRY-RUN — before caps (a rehearsal must not spend a real budget). An
-        #    approval does not turn a rehearsal into an execution.
-        is_dry = policy.dry_run or (policy.dry_run_until is not None and now < policy.dry_run_until)
+        #    approval does not turn a rehearsal into an execution. `is_dry` itself
+        #    was already computed at policy-lookup time, above, shared with the
+        #    OBSERVE branch (step 5) -- not recomputed here.
         trace.add(
             "dry_run",
             "a policy in dry-run rehearses rather than executes",
