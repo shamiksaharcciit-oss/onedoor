@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Iterable
+from datetime import datetime
 from decimal import Decimal
 
 from onedoor.guardrail.models import (
@@ -165,3 +167,34 @@ class PolicyStore:
     def all(self, conn: sqlite3.Connection) -> list[Policy]:
         snap = _snapshot(conn)
         return [snap.policies[k] for k in sorted(snap.policies)]
+
+
+def dry_run_observers(policies: Iterable[Policy], now: datetime) -> list[Policy]:
+    """Every OBSERVE-tier policy among `policies` that is CURRENTLY rehearsing
+    rather than actually reading, because `dry_run` has not been set to
+    false -- the same `is_dry` formula `decision.py`'s own OBSERVE branch now
+    checks at decide time (0.14; tier 0 did not check this before). Applied
+    here to a whole set at once, not one request at a time, so a caller can
+    name every one of them before anything is ever decided. Returned in the
+    order given, not re-sorted -- naming them in the order their own source
+    (a file, a pack) declared them reads more like that source, not a
+    shuffled list of its contents."""
+    return [
+        p
+        for p in policies
+        if p.tier == Tier.OBSERVE
+        and (p.dry_run or (p.dry_run_until is not None and now < p.dry_run_until))
+    ]
+
+
+def dry_run_observer_message(policy: Policy) -> str:
+    """One line naming `policy` as a tier-0 (OBSERVE) policy that will
+    rehearse rather than actually read -- the text `warnings.warn` and the
+    read-only `dry-run-observers` command both show, written once so the
+    two never drift apart."""
+    return (
+        f"onedoor: policy {policy.action_type!r} is tier 0 (OBSERVE) and dry_run "
+        'is not false -- it will rehearse ("would have executed"), never actually '
+        "run, until this policy sets dry_run: false. Before 0.14.0, tier 0 ran for "
+        "real regardless of dry_run; see the 0.14.0 release notes."
+    )

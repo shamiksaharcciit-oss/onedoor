@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import warnings
 from decimal import Decimal
 from ipaddress import ip_network
 from pathlib import Path
@@ -278,6 +279,15 @@ def load_file(conn: sqlite3.Connection, path: str | Path) -> int:
         upsert(conn, policy)
     for ep in effect_policies:
         upsert_effect(conn, ep)
+    # 0.14.0: tier 0 (OBSERVE) now honours `dry_run`, which it never checked
+    # before -- a policy in this file that is still rehearsing because it was
+    # never given `dry_run: false` gets named here, once, at the one moment
+    # (a boot) every caller of this function already represents: the
+    # service, the MCP gateway, and `onedoor.integrations.langchain_middleware.
+    # open_engine` all load their policy file through this exact function, so
+    # one check here reaches all three plus anyone calling it as a library.
+    for observer in policy_module.dry_run_observers(policies, now_utc()):
+        warnings.warn(policy_module.dry_run_observer_message(observer), stacklevel=2)
     return len(policies)
 
 

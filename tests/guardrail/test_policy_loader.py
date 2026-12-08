@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 from pathlib import Path
 from sqlite3 import Connection
 
 import pytest
 
 from onedoor.guardrail import policy_loader
-from onedoor.guardrail.policy import PolicyStore
-from tests.conftest import _CONFIG_DIR
+from onedoor.guardrail.models import Bounds, Policy, Tier
+from onedoor.guardrail.policy import PolicyStore, dry_run_observers
+from tests.conftest import _CONFIG_DIR, FROZEN_NOW
 
 _DOCS_ROOT = Path(__file__).resolve().parents[2] / "docs"
 
@@ -32,6 +34,69 @@ def test_tier1_without_compensation_is_rejected(conn: Connection, tmp_path: Path
     # Fail-closed: nothing was written.
     count_after = conn.execute("SELECT COUNT(*) c FROM policies").fetchone()["c"]
     assert count_before == count_after
+
+
+def test_a_tier_0_policy_still_rehearsing_warns_once_by_name(
+    conn: Connection, tmp_path: Path
+) -> None:
+    """0.14.0: tier 0 (OBSERVE) now honours `dry_run`, which defaults true
+    for every tier -- a deployer who never set `dry_run: false` on an
+    OBSERVE policy is about to find it silently rehearsing instead of
+    reading, exactly as every other tier already would. One warning per
+    such policy, naming it, at the one load this function always is."""
+    path = tmp_path / "rehearsing.yaml"
+    path.write_text(
+        "policies:\n"
+        "  - action_type: demo.still_dry\n"
+        "    tier: 0\n"
+        "  - action_type: demo.already_live\n"
+        "    tier: 0\n"
+        "    dry_run: false\n"
+        "  - action_type: demo.also_still_dry\n"
+        "    tier: 0\n",
+        encoding="utf-8",
+    )
+    with pytest.warns(UserWarning) as caught:
+        policy_loader.load_file(conn, path)
+    messages = [str(w.message) for w in caught.list]
+    assert len(messages) == 2, messages
+    assert any("demo.still_dry" in m for m in messages)
+    assert any("demo.also_still_dry" in m for m in messages)
+    assert not any("demo.already_live" in m for m in messages)
+
+
+def test_dry_run_observers_reads_the_same_is_dry_formula_decide_does() -> None:
+    """A policy's own `dry_run_until` window makes `dry_run_observers` agree
+    with `decision.py`'s own `is_dry` -- not just the plain `dry_run` flag --
+    and a non-OBSERVE tier is never named here even when it is rehearsing,
+    since this function is specifically about the tier that is NEW to
+    honouring dry-run in 0.14.0, not every rehearsing policy there is."""
+    live = Policy(action_type="a.live", tier=Tier.OBSERVE, dry_run=False, bounds=Bounds())
+    still_dry = Policy(action_type="a.dry", tier=Tier.OBSERVE, bounds=Bounds())
+    window_open = Policy(
+        action_type="a.window_open",
+        tier=Tier.OBSERVE,
+        dry_run=False,
+        dry_run_until=FROZEN_NOW + timedelta(hours=1),
+        bounds=Bounds(),
+    )
+    window_closed = Policy(
+        action_type="a.window_closed",
+        tier=Tier.OBSERVE,
+        dry_run=False,
+        dry_run_until=FROZEN_NOW - timedelta(hours=1),
+        bounds=Bounds(),
+    )
+    rehearsing_tier_1 = Policy(
+        action_type="a.tier1_dry",
+        tier=Tier.AUTO,
+        compensating_command="a.undo",
+        bounds=Bounds(),
+    )
+    observed = dry_run_observers(
+        [live, still_dry, window_open, window_closed, rehearsing_tier_1], FROZEN_NOW
+    )
+    assert [p.action_type for p in observed] == ["a.dry", "a.window_open"]
 
 
 def test_bounds_and_caps_round_trip(conn: Connection) -> None:
