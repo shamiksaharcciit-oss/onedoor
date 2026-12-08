@@ -5,6 +5,90 @@ onedoor is the reference implementation of the AADP Internet-Draft
 [CONFORMANCE.md](CONFORMANCE.md). The ticket-by-ticket plan is kept privately,
 not in this repository.
 
+## 0.14.0 — TBD (date set at release)
+
+### Security
+
+- security fix: ledger signature verification
+- fix: a repeated action retry at the same resume key could end in a
+  database error instead of an answer
+- fix: a read-only tool call through the LangChain integration could be
+  refused instead of running
+
+Detail on each of the three above is in the release notes for this
+version, not here.
+
+### Added — local sign-in and the management UX (`onedoor ui`)
+
+`onedoor ui` is a new, one-command launcher: it starts the decision service
+and the management UX together and opens your browser to it, instead of
+running each by hand.
+
+Local accounts: username/password sign-in, with `admin`/`operator`/`viewer`
+roles and an append-only audit trail of every account created, deactivated,
+or changed. Sign-in sessions (cookies), CSRF protection on every form, and a
+one-time setup code that creates the first admin account the first time
+`onedoor ui` runs.
+
+Every screen in the management UX is now gated by role -- viewer, operator,
+or admin -- not simply "signed in or not." Ratifying a policy change now
+records WHICH signed-in account ratified it, not just a free-text session
+note typed into a form.
+
+A lost local password can be reset from the command line:
+`python -m onedoor.accounts reset-password <username>`.
+
+Service API keys (decide/admin) can now be created, rotated, and revoked
+from the management UX; revocation takes effect immediately, no restart
+needed.
+
+A signed-in admin can engage the kill switch from the management UX, after
+re-entering their own password; disengaging it still requires direct access
+to the decision service's own admin API, unchanged.
+
+### Fixed — found and fixed before this release ever shipped
+
+`onedoor ui --host`/`--service-host` refuse anything other than a loopback
+address (127.0.0.1, localhost, `::1`) before either process starts, matching
+0.14's loopback-only design -- including a real bug where a listener bound
+to `::1` would have refused every request reaching it, since the Host/Origin
+allowlist never recognized that address's own bracketed form.
+
+Setting up the first admin account: typing a bad username or password no
+longer burns your one-time setup code, including when a transient "too
+busy" condition strikes after the code was already accepted -- either way,
+you get another try with the same code.
+
+A password typed with an accented or composed character now verifies
+correctly regardless of which Unicode normalization form your keyboard or
+input method happened to produce it in.
+
+The kill-switch engage call never goes through an HTTP/HTTPS proxy, even if
+your shell has one configured for everything else -- it only ever talks to
+the local decision service.
+
+The key-management and kill-switch screens' password re-entry (step-up) is
+rate-limited and backed off the same way sign-in itself is -- and all three
+now share one throttle, so repeated wrong-password attempts against the
+same account are counted together no matter which screen they came from.
+
+Every page in the management UX now tells the browser never to cache it,
+including the page that shows a newly created key.
+
+The database guarantees every ratification record names exactly one
+ratifier -- a signed-in account or a declared session note, never both and
+never neither.
+
+A signed-in session is re-checked against its account on every request:
+deactivating an account signs it out immediately, and a role change --
+including whether the kill-switch Engage control is shown -- takes effect
+on the very next request rather than waiting for the next sign-in.
+
+Also: the sign-in/step-up throttle no longer grows its memory without bound
+under a sustained spray of distinct usernames; CSRF token comparisons run in
+constant time; concurrent use of the service-key store's shared database
+connection is properly serialized.
+
 ## 0.13.2 — 2026-12-06
 
 ### Security — `ConsumeStore` could let a bound permit's effect run twice under concurrent presentation
