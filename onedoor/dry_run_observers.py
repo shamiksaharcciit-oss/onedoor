@@ -17,21 +17,51 @@ rather than after a read silently stops.
 from __future__ import annotations
 
 import argparse
+import sqlite3
 import sys
+import urllib.parse
 from pathlib import Path
 
 from onedoor.guardrail.models import Policy
 from onedoor.guardrail.policy import PolicyStore, dry_run_observer_message, dry_run_observers
 from onedoor.store.clock import now_utc
-from onedoor.store.db import Database
+from onedoor.store.db import Connection
 
 EXIT_USAGE_ERROR = 64
 """The `sysexits.h` convention `onedoor.decision_ref` already uses, for the same
 reason: distinct from the ordinary 0/1 this command's own finding uses."""
 
 
+def _open_readonly(path: Path) -> sqlite3.Connection:
+    """Open `path` so that a write -- not just none this module's own code
+    happens to issue, but one from ANYWHERE touching this connection --
+    is refused by SQLite itself. `onedoor.store.db.connect`'s own
+    `PRAGMA journal_mode=WAL` is a write (it would raise against `mode=ro`
+    the moment a page actually needed writing); this never calls it, and
+    never runs a migration, because `Database.init()` does both.
+
+    `immutable=1`, not `mode=ro` alone: a plain read-only open of a WAL-mode
+    database still creates a `-shm` (and sometimes `-wal`) sidecar file the
+    first time it reads, to track the WAL index -- a real, if usually
+    harmless, write this command's own promise ("read-only") should not
+    make even once. `immutable=1` tells SQLite this file will not change
+    for the life of this connection (true for a one-shot advisory read like
+    this one) and skips that machinery entirely, so nothing beside the main
+    file is ever touched.
+
+    `urllib.parse.quote` on the POSIX-form path, not the raw string: a SQLite
+    URI filename is parsed like one, so a path holding a space, `#`, or `?`
+    (ordinary on a user's own filesystem, read-only here regardless) must be
+    escaped the same way any other URI component would be.
+    """
+    uri = f"file:{urllib.parse.quote(path.resolve().as_posix())}?mode=ro&immutable=1"
+    conn = sqlite3.connect(uri, uri=True, factory=Connection)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
 def _from_db(path: Path) -> list[Policy]:
-    conn = Database(str(path)).connect()
+    conn = _open_readonly(path)
     try:
         return PolicyStore().all(conn)
     finally:

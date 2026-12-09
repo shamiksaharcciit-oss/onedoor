@@ -3,11 +3,13 @@ end to end against a real database and a real shipped pack."""
 
 from __future__ import annotations
 
+import hashlib
+import sqlite3
 from pathlib import Path
 
 import pytest
 
-from onedoor.dry_run_observers import EXIT_USAGE_ERROR, main
+from onedoor.dry_run_observers import EXIT_USAGE_ERROR, _open_readonly, main
 from onedoor.guardrail import policy_loader
 from onedoor.guardrail.models import Bounds, Policy, Tier
 from onedoor.store.db import Database
@@ -81,3 +83,39 @@ def test_an_unknown_pack_name_is_a_usage_error_naming_the_known_ones(
 def test_db_and_pack_are_mutually_exclusive(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         main(["--db", "x.db", "--pack", "payments"])
+
+
+def test_the_opened_connection_itself_refuses_a_write(tmp_path: Path) -> None:
+    """The behavioral proof `mode=ro` exists for: not merely that this
+    command's own code happens never to call a write, but that the
+    connection it opens cannot be made to perform one even if asked --
+    the actual guarantee `mode=ro` gives that an ordinary connection,
+    pointed only at read-only code, does not."""
+    path = _db_with(tmp_path)
+    conn = _open_readonly(path)
+    try:
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            conn.execute("CREATE TABLE should_not_be_created (x)")
+    finally:
+        conn.close()
+
+
+def test_the_database_is_opened_strictly_read_only(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A run through `main` leaves the database file's own bytes and its
+    folder's listing (no new -wal/-shm sidecar, no change to an existing
+    one) identical, on top of the direct proof above."""
+    path = _db_with(
+        tmp_path,
+        Policy(action_type="demo.still_dry", tier=Tier.OBSERVE, bounds=Bounds()),
+    )
+    before_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+    before_listing = sorted(p.name for p in path.parent.iterdir())
+
+    rc = main(["--db", str(path)])
+    capsys.readouterr()
+
+    assert rc == 1
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == before_hash
+    assert sorted(p.name for p in path.parent.iterdir()) == before_listing
