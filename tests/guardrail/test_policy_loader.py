@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import logging
 import re
+import warnings
 from datetime import timedelta
 from pathlib import Path
 from sqlite3 import Connection
@@ -63,6 +65,27 @@ def test_a_tier_0_policy_still_rehearsing_warns_once_by_name(
     assert any("demo.still_dry" in m for m in messages)
     assert any("demo.also_still_dry" in m for m in messages)
     assert not any("demo.already_live" in m for m in messages)
+
+
+def test_the_same_warning_reaches_the_logger_even_with_python_warnings_filtered(
+    conn: Connection, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`warnings.warn` alone is not enough: `-W ignore` / `PYTHONWARNINGS=ignore`
+    (plenty of real deployments run with warnings filtered, intentionally or
+    not) would silence it, and a startup message that only an interactive
+    `pytest.warns` can observe is not the "lands in the startup log" message
+    this is supposed to be. Filtered here with `warnings.simplefilter("ignore")`
+    -- the message must still reach `caplog` at WARNING, by name."""
+    path = tmp_path / "rehearsing.yaml"
+    path.write_text("policies:\n  - action_type: demo.still_dry\n    tier: 0\n", encoding="utf-8")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with caplog.at_level(logging.WARNING, logger="onedoor.guardrail.policy_loader"):
+            policy_loader.load_file(conn, path)
+    records = [r for r in caplog.records if r.name == "onedoor.guardrail.policy_loader"]
+    assert any(
+        r.levelno == logging.WARNING and "demo.still_dry" in r.getMessage() for r in records
+    ), [r.getMessage() for r in records]
 
 
 def test_dry_run_observers_reads_the_same_is_dry_formula_decide_does() -> None:

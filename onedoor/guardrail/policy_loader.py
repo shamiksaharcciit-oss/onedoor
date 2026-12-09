@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import sqlite3
 import warnings
@@ -23,6 +24,8 @@ from onedoor.guardrail import opaque_hosts, urlcanon
 from onedoor.guardrail import policy as policy_module
 from onedoor.guardrail.models import Caps, EffectPolicy, Policy, Tier
 from onedoor.store.clock import now_utc, to_iso
+
+log = logging.getLogger("onedoor.guardrail.policy_loader")
 
 
 def _policy_from_entry(entry: dict[str, Any]) -> Policy:
@@ -287,7 +290,14 @@ def load_file(conn: sqlite3.Connection, path: str | Path) -> int:
     # open_engine` all load their policy file through this exact function, so
     # one check here reaches all three plus anyone calling it as a library.
     for observer in policy_module.dry_run_observers(policies, now_utc()):
-        warnings.warn(policy_module.dry_run_observer_message(observer), stacklevel=2)
+        message = policy_module.dry_run_observer_message(observer)
+        # Both, not either: a Python warning is filtered (or silenced
+        # entirely by -W ignore / PYTHONWARNINGS) in plenty of real
+        # deployments that never touch this codebase's own test suite --
+        # the service's own startup log is where an operator actually
+        # looks, and warnings.warn alone cannot reach it.
+        warnings.warn(message, stacklevel=2)
+        log.warning(message)
     return len(policies)
 
 
