@@ -77,8 +77,14 @@ GATES: tuple[Gate, ...] = (
         r"(?s)scanned: [1-9]\d* tracked file\(s\).*CHECK OK",
         "onedoor",
     ),
+    Gate(
+        "packaging_parity",
+        ("python", "-m", "scripts.packaging_parity_gate"),
+        r"PACKAGING PARITY OK",
+        "build",
+    ),
 )
-r"""The five gates, declared once.
+r"""The six gates, declared once.
 
 **The contracts are patterns, not substrings, and that is the fifth proxy-for-contract
 instance being paid for.** The first draft of this table declared the tests gate as the

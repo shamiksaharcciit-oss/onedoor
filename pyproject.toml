@@ -200,7 +200,11 @@ dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "mypy>=1.14,<2", "ruff==0.16.4",
        # `tests/test_packaging.py`'s own scan (it walks `onedoor/`, not `eval/`), so that
        # test did not catch this one -- CI itself went red instead, on a morning nobody
        # touched the code.
-       "onetrace==0.7.1"]
+       "onetrace==0.7.1",
+       # `scripts/packaging_parity_gate.py` (the release gate's packaging-parity
+       # step) calls `python -m build --sdist`. Declared here, not assumed
+       # present, for the same reproducibility reason as every entry above it.
+       "build>=1.2"]
 
 # Lint rules are a decision, not a default. Without this block `ruff check`
 # lints against whatever rule set the newest ruff ships with, so a CI job can go red
