@@ -94,7 +94,10 @@ def main(argv: list[str] | None = None) -> int:
         description=(
             "List every OBSERVE (tier 0) policy, in a database or a shipped pack, "
             "that is still rehearsing because dry_run has never been set to false. "
-            "Read-only."
+            "Read-only. The WAL is checked once, at the start of this read -- a write "
+            "committed by another process after that check, before this one finishes, "
+            "can still be missed. For a guaranteed reading against --db, stop the "
+            "service (or whatever else holds the database open) first."
         ),
     )
     source = parser.add_mutually_exclusive_group(required=True)
