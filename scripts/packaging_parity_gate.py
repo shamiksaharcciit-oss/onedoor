@@ -1,14 +1,17 @@
 """The release gate's own packaging-parity step. ``python -m scripts.packaging_parity_gate``
 
-``tests/test_check_shipped_text.py::test_the_ships_classifier_agrees_with_a_real_built_sdist``
-skips when no sdist has been built -- the right behaviour for the ordinary dev
-loop, where that check has nothing real to compare the classifier against.
-At release time that same skip would mean the one check built for exactly
+Two tests check what actually ships, one per artifact
+(``tests/test_check_shipped_text.py::test_the_ships_classifier_agrees_with_a_real_built_sdist``
+for the sdist, ``tests/templates/test_pack.py::test_the_pack_is_in_the_built_wheel``
+for the wheel), and both SKIP rather than fail when their own artifact is
+absent -- the right behaviour for the ordinary dev loop, where neither has
+been built and there is nothing real to compare the classifier against. At
+release time that same skip would mean the one check built for exactly
 this moment never actually ran, and a release could ship having "passed" a
 check that silently did nothing. This script is what a release gate runs
-instead of a bare ``pytest``: it builds a fresh sdist first, so the parity
-test always has something to check, then turns a skip -- not just a
-failure -- into a non-zero exit.
+instead of a bare ``pytest``: it builds both artifacts fresh first, so
+each test always has something to check, then turns a skip of EITHER --
+not just a failure -- into a non-zero exit.
 """
 
 from __future__ import annotations
@@ -18,9 +21,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PARITY_TEST = (
+SDIST_PARITY_TEST = (
     "tests/test_check_shipped_text.py::test_the_ships_classifier_agrees_with_a_real_built_sdist"
 )
+WHEEL_PARITY_TEST = "tests/templates/test_pack.py::test_the_pack_is_in_the_built_wheel"
 
 
 def exit_code_for(pytest_stdout: str, pytest_returncode: int) -> int:
@@ -35,8 +39,10 @@ def exit_code_for(pytest_stdout: str, pytest_returncode: int) -> int:
 
 
 def main() -> int:
+    # No `--sdist`/`--wheel` flag: plain `python -m build` makes both, the
+    # one invocation this gate needs for both parity tests below.
     build = subprocess.run(
-        [sys.executable, "-m", "build", "--sdist", "--outdir", "dist"],
+        [sys.executable, "-m", "build", "--outdir", "dist"],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -46,13 +52,13 @@ def main() -> int:
         sys.stdout.write(build.stdout)
         sys.stderr.write(build.stderr)
         print(
-            "packaging-parity gate FAIL: `python -m build --sdist` did not succeed",
+            "packaging-parity gate FAIL: `python -m build` did not succeed",
             file=sys.stderr,
         )
         return build.returncode
 
     result = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-rs", PARITY_TEST],
+        [sys.executable, "-m", "pytest", "-q", "-rs", SDIST_PARITY_TEST, WHEEL_PARITY_TEST],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -60,22 +66,23 @@ def main() -> int:
     )
     verdict = exit_code_for(result.stdout, result.returncode)
     if verdict == 0:
-        # Deliberately NOT pytest's own "1 passed" line: that exact shape is
+        # Deliberately NOT pytest's own "2 passed" line: that exact shape is
         # also the `tests` gate's own contract (`[1-9]\d* passed`), and this
         # gate's job is to be a distinct, unambiguous signal -- the same
         # "one gate's words must not satisfy another's contract" rule this
         # whole table is already built around (`test_gate_discipline.py`).
         print(
-            "PACKAGING PARITY OK: a fresh sdist was built and the real-sdist classifier check passed."
+            "PACKAGING PARITY OK: a fresh sdist and wheel were built and both "
+            "real-artifact classifier checks passed."
         )
         return 0
     sys.stdout.write(result.stdout)
     sys.stderr.write(result.stderr)
     if "skipped" in result.stdout:
         print(
-            "packaging-parity gate FAIL: the parity test SKIPPED even after building a "
-            "fresh sdist -- it could not find one. A skip here is a gate failure, not a "
-            "pass.",
+            "packaging-parity gate FAIL: a parity test SKIPPED even after building fresh "
+            "artifacts -- it could not find the one it needed. A skip here is a gate "
+            "failure, not a pass.",
             file=sys.stderr,
         )
     return verdict
