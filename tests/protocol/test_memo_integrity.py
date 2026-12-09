@@ -39,8 +39,25 @@ def test_archive_is_absent_from_the_public_tree() -> None:
     assert not ARCHIVE.exists(), f"{ARCHIVE} should not exist in the public tree"
 
 
-@pytest.mark.parametrize("memo", MEMOS, ids=lambda p: p.name.split("_")[4])
-def test_memo_integrity_footer(memo: Path) -> None:
+@pytest.mark.parametrize(
+    "memo",
+    MEMOS or [None],
+    ids=(lambda p: p.name.split("_")[4]) if MEMOS else ["archive-absent-by-design"],
+)
+def test_memo_integrity_footer(memo: Path | None) -> None:
+    if memo is None:
+        # Not a bug: `test_archive_is_absent_from_the_public_tree` above
+        # asserts this archive is ABSENT here, on purpose -- `MEMOS` is then
+        # genuinely empty, and pytest's own default for an empty
+        # `parametrize` list ("got empty parameter set for (memo)") is a
+        # skip reason that reads like something broke. This sentinel
+        # parameter exists only so there is a test item to attach a real
+        # explanation to.
+        pytest.skip(
+            "the archive this module reads from is absent here by design (external "
+            "correspondence is verified on receipt, outside this repository) -- "
+            "nothing to check here, see test_archive_is_absent_from_the_public_tree"
+        )
     result = verify(memo)
     if result.status == "no-footer":
         pytest.skip("predates the integrity-footer protocol (Response 008)")
