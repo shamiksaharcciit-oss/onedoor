@@ -40,22 +40,30 @@ def _open_readonly(path: Path) -> sqlite3.Connection:
     the moment a page actually needed writing); this never calls it, and
     never runs a migration, because `Database.init()` does both.
 
-    `immutable=1`, not `mode=ro` alone: a plain read-only open of a WAL-mode
-    database still creates a `-shm` (and sometimes `-wal`) sidecar file the
-    first time it reads, to track the WAL index -- a real, if usually
-    harmless, write this command's own promise ("read-only") should not
-    make even once. `immutable=1` tells SQLite this file will not change
-    for the life of this connection (true for a one-shot advisory read like
-    this one) and skips that machinery entirely, so nothing beside the main
-    file is ever touched.
+    `immutable=1` ONLY when `<path>-wal` is absent. `immutable=1` tells
+    SQLite the file will not change for the life of this connection and
+    skips the WAL-index machinery entirely (so no `-shm`/`-wal` sidecar is
+    ever created) -- but that is exactly what makes it the wrong choice
+    while a `-wal` already exists: `immutable=1` reads only the base file,
+    so a write already committed into the WAL by another connection (the
+    service, running, between its own checkpoints) would be silently
+    invisible, and this command could report "none" while a tier-0 policy
+    that will rehearse sits one checkpoint away from existing. Without
+    `immutable=1`, a plain `mode=ro` open correctly consults whatever
+    `-wal`/`-shm` are already there -- and because they already exist,
+    opening them does not create anything new either; the read-only promise
+    holds either way, by different means depending on what is actually
+    there to read.
 
     `urllib.parse.quote` on the POSIX-form path, not the raw string: a SQLite
     URI filename is parsed like one, so a path holding a space, `#`, or `?`
     (ordinary on a user's own filesystem, read-only here regardless) must be
     escaped the same way any other URI component would be.
     """
-    uri = f"file:{urllib.parse.quote(path.resolve().as_posix())}?mode=ro&immutable=1"
-    conn = sqlite3.connect(uri, uri=True, factory=Connection)
+    quoted = urllib.parse.quote(path.resolve().as_posix())
+    wal_path = path.with_name(path.name + "-wal")
+    suffix = "" if wal_path.exists() else "&immutable=1"
+    conn = sqlite3.connect(f"file:{quoted}?mode=ro{suffix}", uri=True, factory=Connection)
     conn.row_factory = sqlite3.Row
     return conn
 

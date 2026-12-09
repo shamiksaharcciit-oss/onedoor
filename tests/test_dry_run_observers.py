@@ -100,6 +100,36 @@ def test_the_opened_connection_itself_refuses_a_write(tmp_path: Path) -> None:
         conn.close()
 
 
+def test_a_policy_committed_to_the_wal_but_not_yet_checkpointed_is_still_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`immutable=1` reads only the base file -- while the service (or
+    anything else) still holds the database open, a just-written policy can
+    sit committed in `-wal` for a while before SQLite checkpoints it into
+    the base file. `immutable=1` unconditionally would make this command
+    report "none" for a policy that genuinely exists and will genuinely
+    rehearse, simply because nobody had happened to checkpoint yet."""
+    path = _db_with(tmp_path)
+    writer = Database(str(path)).connect()
+    try:
+        policy_loader.upsert(
+            writer, Policy(action_type="demo.still_dry", tier=Tier.OBSERVE, bounds=Bounds())
+        )
+        wal_path = path.with_name(path.name + "-wal")
+        assert wal_path.exists(), (
+            "the write must still be sitting in the WAL for this test to mean anything -- "
+            "`writer` is kept open specifically so SQLite has no reason to checkpoint it yet"
+        )
+
+        rc = main(["--db", str(path)])
+        out = capsys.readouterr().out
+
+        assert rc == 1
+        assert "demo.still_dry" in out
+    finally:
+        writer.close()
+
+
 def test_the_database_is_opened_strictly_read_only(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
