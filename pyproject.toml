@@ -202,9 +202,14 @@ dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "mypy>=1.14,<2", "ruff==0.16.4",
        # touched the code.
        "onetrace==0.7.1",
        # `scripts/packaging_parity_gate.py` (the release gate's packaging-parity
-       # step) calls `python -m build --sdist`. Declared here, not assumed
+       # step) calls `python -m build`. Declared here, not assumed
        # present, for the same reproducibility reason as every entry above it.
-       "build>=1.2"]
+       "build>=1.2",
+       # `tests/test_check_shipped_text.py` parses a built sdist's own filename
+       # (`packaging.utils.parse_sdist_filename`) to compare its version
+       # against the tree's -- a transitive dependency of `build` in practice,
+       # declared directly for the same reason `build` itself now is.
+       "packaging>=24"]
 
 # Lint rules are a decision, not a default. Without this block `ruff check`
 # lints against whatever rule set the newest ruff ships with, so a CI job can go red

@@ -15,9 +15,11 @@ from __future__ import annotations
 import subprocess
 import sys
 import tarfile
+from importlib.metadata import version
 from pathlib import Path
 
 import pytest
+from packaging.utils import parse_sdist_filename
 
 from scripts.check_shipped_text import (
     scan_text,
@@ -696,11 +698,48 @@ def test_ships_path_strips_a_wheel_or_sdist_member_prefix_first() -> None:
     assert ships_path("onedoor-0.10.2.tar.gz!tests/test_decision_digest.py") is True
 
 
+def _stale_sdist_reason(sdist_path: Path, tree_version: str) -> str | None:
+    """`None` when `sdist_path`'s own declared version matches `tree_version`;
+    otherwise the skip reason to give. A leftover sdist from an earlier
+    release (nothing deletes `dist/` between runs) compared against the
+    CURRENT tree is not a real packaging-parity check at all -- it is two
+    different releases' file lists, and a genuine mismatch between them
+    would be reported as a packaging regression that was never one.
+    Parses only the FILENAME (`packaging.utils.parse_sdist_filename`), never
+    opens the archive -- the version a stale build claims is exactly what
+    its name says, whether or not the tarball inside still matches it."""
+    _name, sdist_version = parse_sdist_filename(sdist_path.name)
+    if str(sdist_version) == tree_version:
+        return None
+    return (
+        f"{sdist_path.name} is version {sdist_version}, but the tree is at "
+        f"{tree_version} -- a stale artifact, not a real comparison; rebuild with "
+        "`python -m build`"
+    )
+
+
+def test_a_stale_sdist_from_a_different_release_is_named_not_compared() -> None:
+    assert (
+        _stale_sdist_reason(Path("onedoor-0.13.2.tar.gz"), "0.14.0")
+        == "onedoor-0.13.2.tar.gz is version 0.13.2, but the tree is at 0.14.0 -- a stale "
+        "artifact, not a real comparison; rebuild with `python -m build`"
+    )
+
+
+def test_a_matching_sdist_version_is_not_stale() -> None:
+    assert _stale_sdist_reason(Path("onedoor-0.14.0.tar.gz"), "0.14.0") is None
+
+
 def test_the_ships_classifier_agrees_with_a_real_built_sdist() -> None:
     """The classifier's `tests/` boundary is a claim about what setuptools
     actually does, not an assumption -- skipped (not silently passed) when
     no sdist has been built, same convention as
     `tests/templates/test_pack.py::test_the_pack_is_in_the_built_wheel`.
+    Likewise skipped, not wrongly compared, when the newest sdist in `dist/`
+    is left over from a different release than the one currently checked
+    out (`_stale_sdist_reason`): a release gate always builds a fresh one
+    first, so this path exists for the ordinary dev loop, where `dist/` can
+    hold whatever an earlier `python -m build` left behind.
 
     Checked both directions: every `tests/` member the real sdist actually
     carries must classify as shipped (no false negative -- a hit there
@@ -711,6 +750,9 @@ def test_the_ships_classifier_agrees_with_a_real_built_sdist() -> None:
     sdists = sorted((ROOT / "dist").glob("*.tar.gz"))
     if not sdists:
         pytest.skip("no sdist built; run `python -m build` to check packaging")
+    stale_reason = _stale_sdist_reason(sdists[-1], version("onedoor"))
+    if stale_reason is not None:
+        pytest.skip(stale_reason)
     with tarfile.open(sdists[-1]) as t:
         names = {m.name.split("/", 1)[1] for m in t.getmembers() if m.isfile() and "/" in m.name}
     real_shipped_tests = {n for n in names if n.startswith("tests/")}
