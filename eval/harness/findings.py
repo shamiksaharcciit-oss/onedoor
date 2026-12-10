@@ -27,6 +27,7 @@ INTENDED_REF_ONLY_EXPIRY = (
     "forged, unknown -- gets the same behaviour, so a caller cannot tell an expired ref "
     "from one that never existed, and `onedoor/guardrail/models.py` "
     "(`CheckId.APPROVAL_EXPIRED`) keeps that path unchanged for its enumeration resistance. "
+    "Retried under its resume key, an expired approval is denied (approval_expired). "
     "The denial for an approval nobody answered in time is on the resume-key path, which "
     "`appr_expired_then_resumed` measures. `appr_expired_then_retried` stays as the "
     "regression scenario for the ref-only guarantee."

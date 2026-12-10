@@ -120,6 +120,18 @@ def test_findings_md_says_the_ref_only_behaviour_is_intended_and_cites_both_prom
         assert "appr_expired_then_retried" in rendered
 
 
+def test_the_rendered_note_says_a_resume_key_retry_is_denied() -> None:
+    """FINDINGS.md has no approval finding left to carry the roadmap line, so the note
+    itself states the resume-key outcome, rendered even when there are no findings."""
+    sentence = "Retried under its resume key, an expired approval is denied (approval_expired)."
+    for rendered in (
+        findings.render([]),
+        findings.render([findings.Finding("x", "approval", "w", "held", "tier_confirm", "r")]),
+    ):
+        intended = rendered.split("## Intended, not a finding", 1)[1]
+        assert sentence in intended
+
+
 def test_the_approval_roadmap_line_names_both_paths() -> None:
     assert "resume-key path" in findings.ROADMAP_APPROVAL_TIMEOUT
     assert "enumeration-resistant by design" in findings.ROADMAP_APPROVAL_TIMEOUT
