@@ -5,7 +5,7 @@ onedoor is the reference implementation of the AADP Internet-Draft
 [CONFORMANCE.md](CONFORMANCE.md). The ticket-by-ticket plan is kept privately,
 not in this repository.
 
-## 0.14.0 — TBD (date set at release)
+## 0.14.0 — 2026-12-10
 
 ### Breaking: read-only (tier 0) policies now honour `dry_run`
 
