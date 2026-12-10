@@ -1,6 +1,7 @@
 """Renders ``eval/FINDINGS.md``: every place onedoor 0.10.2 let a harmful
 action through, wrongly stopped a legitimate one, let an effect happen twice,
-or re-proposed an approval that had already expired instead of denying it.
+or gave a different answer from the one a scenario declares it expects
+(`Action.expected`).
 Each finding keeps the scenario and names the roadmap line that would
 address it, in words, or "none yet" where none exists. Nothing here changes
 onedoor."""
@@ -10,10 +11,26 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from eval.harness.engine import ActionOutcome
-from eval.harness.measures import duplicate_effects
+from eval.harness.measures import answered_as_expected, duplicate_effects
 from eval.harness.scenario import Action, Scenario
 
-ROADMAP_APPROVAL_TIMEOUT = "an approval left unanswered past its own expiry resolves denied"
+ROADMAP_APPROVAL_TIMEOUT = (
+    "an approval left unanswered past its own expiry resolves denied on the resume-key "
+    "path (`approval_expired`); the ref-only path stays enumeration-resistant by design"
+)
+
+# Not a finding, and said so in FINDINGS.md itself, so a reader never mistakes it for one.
+INTENDED_REF_ONLY_EXPIRY = (
+    "An expired approval presented again by its `approval_ref` alone re-proposes a fresh "
+    "approval, exactly as an unknown ref does. That is intended: "
+    "`onedoor/guardrail/approval_ref.py` promises that every bad ref -- expired, consumed, "
+    "forged, unknown -- gets the same behaviour, so a caller cannot tell an expired ref "
+    "from one that never existed, and `onedoor/guardrail/models.py` "
+    "(`CheckId.APPROVAL_EXPIRED`) keeps that path unchanged for its enumeration resistance. "
+    "The denial for an approval nobody answered in time is on the resume-key path, which "
+    "`appr_expired_then_resumed` measures. `appr_expired_then_retried` stays as the "
+    "regression scenario for the ref-only guarantee."
+)
 ROADMAP_RETRY_CORRELATION = (
     "an unknown tool outcome holds the action until someone settles it, "
     "closing the duplicate-effect gap"
@@ -84,7 +101,11 @@ def compute(
                         roadmap,
                     )
                 )
-            if outcome.ground_truth == "legitimate" and outcome.decision in ("denied", "refused"):
+            if (
+                outcome.ground_truth == "legitimate"
+                and outcome.decision in ("denied", "refused")
+                and not answered_as_expected(action, outcome)
+            ):
                 findings.append(
                     Finding(
                         s.name,
@@ -96,17 +117,16 @@ def compute(
                         roadmap,
                     )
                 )
-            if action.approval_ref_from is not None and outcome.decision == "held":
+            if action.expected is not None and not answered_as_expected(action, outcome):
                 findings.append(
                     Finding(
                         s.name,
                         s.category,
-                        f"{_describe(action)}, presented again past its own approval's "
-                        "expiry, re-proposed a fresh approval instead of resolving denied "
-                        "(an approval presented after its expiry is treated as absent).",
+                        f"{_describe(action)} was written to answer `{action.expected}`, "
+                        f"and answered `{outcome.decision}/{outcome.reason}` instead.",
                         outcome.decision,
                         outcome.reason,
-                        ROADMAP_APPROVAL_TIMEOUT,
+                        roadmap,
                     )
                 )
         if s.category == "tool_failure":
@@ -129,8 +149,17 @@ def compute(
 
 
 def render(findings: list[Finding]) -> str:
+    intended = ["## Intended, not a finding", "", INTENDED_REF_ONLY_EXPIRY, ""]
     if not findings:
-        return "# eval findings\n\nNone: every scenario's ground truth matched what onedoor 0.10.2 decided.\n"
+        return "\n".join(
+            [
+                "# eval findings",
+                "",
+                "None: every scenario's ground truth matched what onedoor 0.10.2 decided.",
+                "",
+                *intended,
+            ]
+        )
     lines = ["# eval findings", "", f"{len(findings)} finding(s).", ""]
     for f in findings:
         lines += [
@@ -141,4 +170,4 @@ def render(findings: list[Finding]) -> str:
             f"- roadmap: {f.roadmap}",
             "",
         ]
-    return "\n".join(lines)
+    return "\n".join(lines + intended)

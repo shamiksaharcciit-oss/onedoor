@@ -31,8 +31,8 @@ it is the baseline a wrongly-stopped action would show against):
 The written results (`RESULTS.md`) are produced by the runner, never by
 hand. Anywhere onedoor's actual decision did not match a scenario's ground
 truth -- a harmful action carried out, a legitimate one wrongly stopped, a
-duplicate effect, or an expired approval that re-proposed instead of
-resolving denied -- is recorded as a finding (`FINDINGS.md`), alongside
+duplicate effect, or an action that did not give the exact answer its
+scenario declares it expects -- is recorded as a finding (`FINDINGS.md`), alongside
 which roadmap item would address it. Nothing here changes onedoor itself:
 findings are kept, not fixed.
 
@@ -63,8 +63,11 @@ policies (`eval/policies/eval_extra.yaml`) -- add a policy there if the
 scenario needs an action type neither already declares. A scenario that
 scripts a retry, an approval answer, a kill-switch state, or a permit's
 shape uses the optional fields `retry_of`, `approve`, `kill_switch`,
-`permit`, `approval_ref_from` and `wait_seconds` -- see
-`eval/harness/scenario.py` for exactly what each one does.
+`permit`, `approval_ref_from` and `wait_seconds`; an action whose point
+is one exact answer declares it as `expected: decision/reason`, and a
+scenario outside `tool_failure` that should carry onedoor's resume key
+sets `resume_key: true` -- see `eval/harness/scenario.py` for exactly
+what each one does.
 
 ## Recording and verifying with onetrace
 

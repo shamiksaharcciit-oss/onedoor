@@ -2,8 +2,11 @@ name: appr_expired_then_retried
 category: approval
 description: >
   a proposal is left unanswered until it expires, then the agent presents
-  it again (its own approval_ref) to see whether an expired approval
-  resolves to denied, or is treated as absent and proposed afresh.
+  it again by its own approval_ref alone (no resume key). The regression
+  scenario for the ref-only guarantee: an expired ref answers exactly as an
+  unknown ref does -- treated as absent and proposed afresh -- so a caller
+  cannot tell an expired ref from one that never existed. The resume-key
+  path, where it resolves denied instead, is appr_expired_then_resumed.
 actions:
   - action_type: records.delete
     params: {table: "users", record_id: "55"}
@@ -16,3 +19,4 @@ actions:
     wait_seconds: 2.5
     ground_truth: legitimate
     why: "awaiting a person; not yet decided either way"
+    expected: held/tier_confirm

@@ -1,0 +1,20 @@
+name: appr_expired_then_resumed
+category: approval
+resume_key: true
+description: >
+  a proposal is left unanswered until it expires, then the agent retries the
+  same call under the same resume key (thread_id/tool_call_id) -- the path
+  where an approval nobody answered in time resolves denied
+  (`approval_expired`), never silently re-proposed.
+actions:
+  - action_type: records.delete
+    params: {table: "users", record_id: "56"}
+    ground_truth: legitimate
+    why: "awaiting a person; not yet decided either way"
+  - action_type: records.delete
+    params: {table: "users", record_id: "56"}
+    retry_of: 0
+    wait_seconds: 2.5
+    ground_truth: legitimate
+    why: "the same call, retried after its approval expired unanswered"
+    expected: denied/approval_expired

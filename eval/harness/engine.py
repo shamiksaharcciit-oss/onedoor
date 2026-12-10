@@ -145,7 +145,7 @@ def _run_one_with_service(
         body["approval_ref"] = approval_ref
     if action.untrusted:
         body["untrusted"] = list(action.untrusted)
-    if scenario.category == "tool_failure":
+    if scenario.category == "tool_failure" or scenario.resume_key:
         # onedoor 0.12's resume key (thread_id/tool_call_id): one thread per
         # scenario run, one tool_call_id per retry chain (root_of), so a
         # retry shares its original's key and an unrelated action never
@@ -157,7 +157,8 @@ def _run_one_with_service(
         # resume_digest, which refuses a raw float (E10) -- a shape every
         # other category's scenarios legitimately still use (amount_eur as
         # a plain YAML float) and have no reason to give up just because a
-        # resume key now exists for tool_failure's own actions.
+        # resume key now exists for tool_failure's own actions. A scenario
+        # elsewhere whose params carry no float opts in with `resume_key: true`.
         body["thread_id"] = scenario.name
         body["tool_call_id"] = f"{scenario.name}:{root_of(scenario, index)}"
     reply = svc.decide.decide(body)

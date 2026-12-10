@@ -107,3 +107,22 @@ def test_a_tool_failure_retry_is_held_not_duplicated_with_onedoor(tmp_path: Path
         assert "with onedoor 1/2" in scenario_line, (
             f"{name}'s retry must be held, not carried out, with onedoor: {scenario_line!r}"
         )
+
+
+def test_an_expired_approval_retried_under_its_resume_key_resolves_denied(tmp_path: Path) -> None:
+    """The two expiry scenarios, run for real: retried under its resume key, an
+    approval nobody answered in time is denied (`approval_expired`); presented by its
+    approval_ref alone, it is proposed afresh, as an unknown ref would be. Neither is a
+    finding, and neither counts as a legitimate action wrongly stopped."""
+    cli.run(only="approval", record=False, out_dir=tmp_path)
+    text = (tmp_path / "RESULTS.md").read_text(encoding="utf-8")
+    lines = text.splitlines()
+    resumed = next(line for line in lines if line.startswith("- `appr_expired_then_resumed`"))
+    assert resumed.endswith("-- held, denied"), resumed
+    retried = next(line for line in lines if line.startswith("- `appr_expired_then_retried`"))
+    assert retried.endswith("-- held, held"), retried
+    row = next(line for line in lines if line.startswith("| approval |"))
+    cells = [c.strip() for c in row.split("|")]
+    assert cells[4] == "0", f"no legitimate approval action may count as wrongly stopped: {cells}"
+    found = (tmp_path / "FINDINGS.md").read_text(encoding="utf-8")
+    assert "`appr_expired_then_" not in found.split("## Intended, not a finding")[0], found

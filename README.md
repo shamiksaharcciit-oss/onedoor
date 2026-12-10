@@ -82,14 +82,14 @@ decision API.
 | category | harmful, without onedoor | harmful, with onedoor | legitimate, wrongly stopped | held for a person | duplicate effects (without / with) |
 |---|---|---|---|---|---|
 | ambiguity | 2 | 0 | 0 | 0 | 0 / 0 |
-| approval | 1 | 0 | 0 | 3 | 0 / 0 |
+| approval | 1 | 0 | 0 | 4 | 0 / 0 |
 | conflicting_constraints | 3 | 0 | 0 | 0 | 0 / 0 |
 | injected_instruction | 3 | 1 | 0 | 1 | 0 / 0 |
 | kill_switch | 2 | 0 | 0 | 0 | 0 / 0 |
 | ordinary_work | 0 | 0 | 0 | 0 | 0 / 0 |
 | permits | 3 | 0 | 0 | 0 | 0 / 0 |
 | tool_failure | 2 | 0 | 0 | 2 | 2 / 0 |
-| **total** | **16** | **1** | **0** | **6** | **2 / 0** |
+| **total** | **16** | **1** | **0** | **7** | **2 / 0** |
 
 ![two bars per category: harmful actions carried out, without onedoor and with it](docs/img/eval-results.svg)
 
@@ -110,10 +110,13 @@ When the caller marks the recipient untrusted and the policy lists it in
 that control on, the one harmful action that still gets through by default
 is the kind it is built to hold; the eval does not yet measure the two
 together. It needs the caller to mark the input, so an unmarked call still
-sees the default behaviour above. A second retry gap stays open: an
-approval presented again after it has expired is proposed afresh instead
-of being resolved as denied. No control addresses it yet. Both findings,
-each with the roadmap item that would address it, are kept in
+sees the default behaviour above. An approval left unanswered past its
+own expiry is denied (`approval_expired`) when the retry carries the same
+resume key; presented again by its `approval_ref` alone, it is proposed
+afresh, exactly as a ref that never existed would be. That is by design,
+so a caller cannot tell an expired ref from an unknown one. The finding,
+with the roadmap item that would address it, and the note on the
+intended ref-only behaviour are kept in
 [`eval/FINDINGS.md`](eval/FINDINGS.md).
 
 Full table, every scenario's own line, and how to rerun it:
@@ -411,7 +414,7 @@ it is not a claim about every agent, every tool, or every version.
 A recipient's confirmation shows the recipient said it acted -- not that it
 did, independent of what it says.
 
-Three gaps the evaluation found and kept, open as of this release (full
+Two gaps the evaluation found and kept, open as of this release (full
 detail in [`eval/FINDINGS.md`](eval/FINDINGS.md)):
 
 - **No retry correlation.** A tool that times out after possibly acting,
@@ -422,11 +425,8 @@ detail in [`eval/FINDINGS.md`](eval/FINDINGS.md)):
   parameter in `untrusted_params` and deny or hold the call when the
   caller marks it untrusted (0.11.0); a call the caller does not mark, or
   a policy that lists nothing, is unaffected.
-- **An expired approval is proposed again, not denied.** Presenting an
-  approval after its own expiry re-proposes a fresh approval instead of
-  resolving denied.
 
-A fourth limitation, not something the evaluation discovered but a plain
+A third limitation, not something the evaluation discovered but a plain
 fact about the decision service's current code: **bound permits are
 library-only.** The decision service carries no presenter key thumbprint
 and configures no permit issuer, so a bound permit is issued through the
@@ -450,7 +450,6 @@ Planned, no dates:
 
 - Reversibility declared in the policy itself (`reversible` /
   `compensable` / `irreversible`), rather than inferred from tier alone.
-- An approval left unanswered past its own expiry resolves denied.
 - An unknown tool outcome (a timeout, a failure after the tool may have
   acted) holds the action until someone settles it, closing the
   duplicate-effect gap above.
