@@ -25,6 +25,7 @@ OMIT_WHEN_NONE: tuple[str, ...] = (
     "resume_digest_actual",
     "permit_jti",
     "untrusted_matched_json",
+    "unlisted_matched_json",
     "sequence_events_considered",
     "sequence_rule_matched",
     "sequence_history_incomplete",

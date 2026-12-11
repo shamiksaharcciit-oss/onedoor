@@ -270,6 +270,10 @@ EXCLUDED: dict[str, str] = {
         "Bumping the preimage version per feature release would make every one of "
         "them a breaking change instead of the additive one each is meant to be"
     ),
+    "unlisted_matched_json": (
+        "a 0.15 feature's own receipt member, the same reason and the same "
+        "treatment as untrusted_matched_json just above"
+    ),
     "sequence_events_considered": (
         "a 0.11 feature's own receipt member, the same reason and the same "
         "treatment as untrusted_matched_json just above"

@@ -311,6 +311,9 @@ class DecideReply(BaseModel):
     untrusted_matched: list[str] = Field(default_factory=list)
     """Which of `DecideBody.untrusted`'s own paths actually matched this
     action type's own `untrusted_params.deny`/`hold` -- empty when none did."""
+    unlisted_matched: list[str] = Field(default_factory=list)
+    """Which of this action type's own `known_values` params carried a value
+    outside its list -- empty when none did, or when the policy declares none."""
     sequence_events_considered: int = 0
     """Same field as `PolicyDecision.sequence_events_considered` (onedoor
     0.11) -- how many of this session's own settled events the sequence check
@@ -559,6 +562,7 @@ def _decide_reply(outcome: Any, state: EngineState) -> DecideReply:
         budget=d.budget,
         decision_ref=outcome.decision_ref,
         untrusted_matched=d.untrusted_matched if d.untrusted_matched is not None else [],
+        unlisted_matched=d.unlisted_matched if d.unlisted_matched is not None else [],
         sequence_events_considered=d.sequence_events_considered or 0,
         sequence_rule_matched=d.sequence_rule_matched,
         sequence_history_incomplete=bool(d.sequence_history_incomplete),

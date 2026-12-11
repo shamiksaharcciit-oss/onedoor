@@ -73,6 +73,29 @@ def validate_policy(policy: Policy, *, known_action_types: frozenset[str] | None
             f"'{policy.cost_param}' but does not list it under bounds.required "
             "(an absent amount is not a zero amount)"
         )
+    # known_values (0.15): one param in both known_values (hold an unlisted
+    # value) and bounds.enum (deny it) would be two answers to one question --
+    # neither may win silently. A blank value can never be a value a person
+    # expects, and is almost certainly a typo. An EMPTY list is allowed: it
+    # holds every value of that param, by design.
+    if policy.known_values is not None:
+        both = sorted(set(policy.known_values) & set(policy.bounds.enum))
+        if both:
+            raise ValueError(
+                f"policy '{policy.action_type}' names {', '.join(both)} in both "
+                "known_values (an unlisted value is held) and bounds.enum (an unlisted "
+                "value is denied) -- declare each param in one of them"
+            )
+        for param, values in policy.known_values.items():
+            if not param.strip():
+                raise ValueError(
+                    f"policy '{policy.action_type}' declares a blank param name in known_values"
+                )
+            if any(not v.strip() for v in values):
+                raise ValueError(
+                    f"policy '{policy.action_type}' declares a blank value under "
+                    f"known_values.{param}"
+                )
     for rule in policy.param_effects:
         if rule.pattern is not None:
             try:
@@ -154,13 +177,17 @@ def _require_sensitive_params_column(conn: sqlite3.Connection) -> None:
     column short of what it names, not degrading gracefully.
     """
     columns = {row[1] for row in conn.execute("PRAGMA table_info(policies)")}
-    if "sensitive_params_json" not in columns:
-        raise RuntimeError(
-            "policies.sensitive_params_json is missing on this connection -- it has "
-            "not run migration 0058_policy_sensitive_params.sql yet. Run "
-            "onedoor.store.db.run_migrations(conn) (or Database(path).init()) before "
-            "calling upsert()."
-        )
+    for column, migration in (
+        ("sensitive_params_json", "0058_policy_sensitive_params.sql"),
+        ("known_values_json", "0060_policy_known_values.sql"),
+    ):
+        if column not in columns:
+            raise RuntimeError(
+                f"policies.{column} is missing on this connection -- it has "
+                f"not run migration {migration} yet. Run "
+                "onedoor.store.db.run_migrations(conn) (or Database(path).init()) before "
+                "calling upsert()."
+            )
 
 
 def upsert(conn: sqlite3.Connection, policy: Policy) -> None:
@@ -173,8 +200,8 @@ def upsert(conn: sqlite3.Connection, policy: Policy) -> None:
         " compensating_command, cost_param, undo_window_seconds, requires_step_up,"
         " requires_external_authorization, present_bound, bound_permit_action_type,"
         " untrusted_params_json, sensitive_params_json, sequence_json, approval_json,"
-        " approval_notify_json, updated_at"
-        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+        " approval_notify_json, known_values_json, updated_at"
+        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
         "ON CONFLICT(action_type) DO UPDATE SET "
         " tier=excluded.tier, bounds_json=excluded.bounds_json, caps_json=excluded.caps_json,"
         " effects_json=excluded.effects_json, param_effects_json=excluded.param_effects_json,"
@@ -191,6 +218,7 @@ def upsert(conn: sqlite3.Connection, policy: Policy) -> None:
         " sequence_json=excluded.sequence_json,"
         " approval_json=excluded.approval_json,"
         " approval_notify_json=excluded.approval_notify_json,"
+        " known_values_json=excluded.known_values_json,"
         " updated_at=excluded.updated_at",
         (
             policy.action_type,
@@ -213,6 +241,9 @@ def upsert(conn: sqlite3.Connection, policy: Policy) -> None:
             policy.sequence.model_dump_json() if policy.sequence else None,
             policy.approval.model_dump_json() if policy.approval else None,
             policy.approval_notify.model_dump_json() if policy.approval_notify else None,
+            json.dumps(policy.known_values, sort_keys=True)
+            if policy.known_values is not None
+            else None,
             to_iso(now_utc()),
         ),
     )

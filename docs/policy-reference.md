@@ -37,6 +37,8 @@ policies:
         currency: [EUR]
       required: [payee, amount_eur]
       strict_params: true            # reject params not named above (injection defense)
+    known_values:                    # optional (0.15): an unlisted value is held, not denied
+      payee: [IBAN-DE01, IBAN-DE02]  # exact match; [] holds every value
     caps:
       daily_rate: 20                 # max executions per local day
       eur_day: "50.00"               # tier-2 cumulative budget per day
@@ -169,7 +171,7 @@ Measured coverage of this deterministic layer, and the residue it still cannot s
 `passed` · `default_deny` · `tier_confirm` · `no_compensating_command` · `bounds` ·
 `dry_run` · `budget_exhausted` · `rate_exhausted` · `cost_unknown` · `kill_switch` ·
 `observe` · `effect_floor` · `malformed` · `expired` · `external_authorization` ·
-`present_bound` · `resume_request_mismatch` · `untrusted_input` · `sequence_rule` ·
+`present_bound` · `resume_request_mismatch` · `untrusted_input` · `unlisted_value` · `sequence_rule` ·
 `sequence_no_session` · `plan_ref` · `approval_expired` · `outcome_unknown_hold` ·
 `approver_declined`
 
@@ -234,6 +236,18 @@ named in `hold`; a path named in neither has no effect, whether or not the
 caller marked it. An action type with no `untrusted_params` set never carries
 this check at all, and nothing about `untrusted` on the request changes its
 decision.
+
+`unlisted_value` (onedoor 0.15, onedoor's own extension) is the reason on a
+`proposed` verdict -- never a denial -- produced by `Policy.known_values`: a
+param the policy names carried a value outside its list (or was absent, or, for a
+list-valued param, had any member outside it). An empty list holds every value of
+that param; a param not named is unaffected. Matching is exact string equality,
+with no normalisation (an email address's case, a URL's canonical form) -- a stated
+limit. No caller marking is involved, unlike `untrusted_input`. A person granting
+the held action does not add its value to the list; only a policy edit does. A
+policy that names the same param in both `known_values` and `bounds.enum`, or
+declares a blank value, is refused at load. When the action is already held for
+another reason, the match is recorded (`unlisted_matched`) and that reason stays.
 
 `sequence_rule` (onedoor 0.11, onedoor's own extension) is the reason on a
 `denied` or `proposed` verdict produced by `Policy.sequence.rules`: an

@@ -47,7 +47,7 @@ def test_export_round_trips_every_row(
     #
     # `resume_digest_expected`/`resume_digest_actual` (migration 0031),
     # `permit_jti` (migration 0032), `untrusted_matched_json` (migration
-    # 0034), `sequence_events_considered`/`sequence_rule_matched`/
+    # 0034; `unlisted_matched_json`, migration 0061, the same), `sequence_events_considered`/`sequence_rule_matched`/
     # `sequence_history_incomplete` (migration 0037), `plan_ref`/
     # `plan_consumed_count_after`/`plan_consumed_amount_after` (migration
     # 0039), `approvers_json`/`escalated_to`/`escalated_at` (migration
@@ -68,6 +68,7 @@ def test_export_round_trips_every_row(
         assert row.pop("resume_digest_actual") is None
         assert row.pop("permit_jti") is None
         assert row.pop("untrusted_matched_json") is None
+        assert row.pop("unlisted_matched_json") is None
         assert row.pop("sequence_events_considered") is None
         assert row.pop("sequence_rule_matched") is None
         assert row.pop("sequence_history_incomplete") is None

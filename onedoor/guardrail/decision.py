@@ -98,6 +98,24 @@ def _decision_ref(
     return audit.build_decision_ref(row, request_id=request_id, decision=decision, issuer=issuer)
 
 
+def _unlisted_params(known_values: dict[str, list[str]], params: Mapping[str, object]) -> list[str]:
+    """The `known_values` params (sorted by name) whose value is not listed: the
+    param is absent, its value is not a string, the string is not in its list, or
+    -- for a list-valued param -- any member is not a listed string. An empty list
+    value has no unlisted member. Exact string equality, no normalisation."""
+    unlisted = []
+    for param, listed in sorted(known_values.items()):
+        if param not in params:
+            unlisted.append(param)
+            continue
+        value = params[param]
+        members = value if isinstance(value, list) else [value]
+        allowed = set(listed)
+        if any(not isinstance(m, str) or m not in allowed for m in members):
+            unlisted.append(param)
+    return unlisted
+
+
 @dataclass(frozen=True)
 class PermittedIntent:
     """A permitted action whose execution is now the caller's obligation.
@@ -268,6 +286,11 @@ def _decide_and_reserve(
 
     `consumed` collects the approvals this decision uses up, for the caller to link."""
 
+    # The known-values receipt (0.15): `None` until step 5c' runs -- every exit
+    # before it records that the check never ran -- then the check's own result,
+    # `[]` included. Applied by `_decision` below, so no exit can forget it.
+    unlisted_receipt: list[str] | None = None
+
     def _decision(**kwargs: object) -> PolicyDecision:
         """The one place every `PolicyDecision` this function returns is built --
         so `approvers`/`escalated_to`/`escalated_at`
@@ -280,6 +303,7 @@ def _decide_and_reserve(
         kwargs.setdefault("approvers", resumed_approvers)
         kwargs.setdefault("escalated_to", resumed_escalated_to)
         kwargs.setdefault("escalated_at", resumed_escalated_at)
+        kwargs.setdefault("unlisted_matched", unlisted_receipt)
         return PolicyDecision(**kwargs)  # type: ignore[arg-type]
 
     store = policy_store or PolicyStore()
@@ -960,6 +984,30 @@ def _decide_and_reserve(
             # did not itself need to escalate anything.
             untrusted_matched_hold = untrusted_held_matched
 
+        # 5c'. KNOWN_VALUES (0.15) — beside the untrusted-input hold, the same
+        #     shape: a named param whose value is not in this policy's own list
+        #     raises the action to CONFIRM (held for a person, never denied), or,
+        #     if it is already there for another reason, is only recorded. No
+        #     caller marking is involved. Traced only when the policy declares
+        #     known_values, so a policy without them keeps its trace unchanged.
+        if policy.known_values is not None:
+            unlisted_receipt = _unlisted_params(policy.known_values, request.params)
+            trace.add(
+                "unlisted_value",
+                "a param this policy names in known_values whose value is not in its "
+                "list is held for a person, never denied",
+                "every named param's value is in its list",
+                ",".join(unlisted_receipt) if unlisted_receipt else "all listed",
+                "fail" if unlisted_receipt else "pass",
+            )
+            if unlisted_receipt and int(effective_tier) < int(Tier.CONFIRM):
+                effective_tier = Tier.CONFIRM
+                reason_confirm = CheckId.UNLISTED_VALUE
+                confirm_detail = (
+                    f"param(s) {', '.join(unlisted_receipt)} carried a value outside "
+                    "this policy's own known_values"
+                )
+
         # 5d. SEQUENCE_RULE — checked before bounds and caps, the same placement
         #     as untrusted-input: a stop here is about what already happened in
         #     this session, not this action's own value.
@@ -1370,6 +1418,7 @@ def _decide_and_reserve(
             effective_tier == Tier.CONFIRM
             and reason_confirm is CheckId.TIER_CONFIRM
             and not untrusted_matched_hold
+            and not unlisted_receipt
             and sequence_rule_matched_hold is None
             and not seq_result.no_session
             and request.plan_ref is not None

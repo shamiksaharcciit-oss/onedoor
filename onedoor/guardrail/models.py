@@ -168,6 +168,11 @@ class CheckId(StrEnum):
     # and caps -- a refusal here is about where a value came from, not what
     # it is.
     UNTRUSTED_INPUT = "untrusted_input"
+    # onedoor's own extension (0.15): a param this policy names in its own
+    # `known_values` carried a value outside its list. Only ever the reason on
+    # a HELD decision (proposed for a person), never on a denial -- an
+    # unlisted value is news for a person, not a refusal.
+    UNLISTED_VALUE = "unlisted_value"
     # onedoor's own extension: a policy's own `sequence.rules` matched this
     # session's prior settled history -- an `after_tag` rule (a read tagged
     # earlier in this session) or a `count_over` rule (too many prior matching
@@ -564,6 +569,20 @@ class Policy(BaseModel):
     `untrusted` list by exact string equality. `None` (the default) means this
     action type never checks provenance at all, whatever the caller marks --
     unaffected, the same opt-in default every field here has."""
+    known_values: dict[str, list[str]] | None = None
+    """Per param name, the values a person already expects (onedoor 0.15).
+    A named param whose value is in its list has no effect; one whose value
+    is not -- or is absent, or (for a list-valued param) has any member not
+    in it -- holds the action for a person (`CheckId.UNLISTED_VALUE`), never
+    denies it: refusing a value outside a closed list is `Bounds.enum`'s job.
+    An empty list holds every value of that param. A param not named here is
+    unaffected. Matching is exact string equality, with no normalisation (an
+    email address's case, a URL's canonical form): a stated limit, since a
+    wrong normaliser would be a silent allow. A person granting a held action
+    does not add its value to the list; only a policy edit changes it.
+    Independent of caller marking, unlike `untrusted_params`. `None` (the
+    default) means this action type declares no known values at all --
+    unaffected, the same opt-in default every field here has."""
     sensitive_params: list[str] = Field(default_factory=list)
     """Dotted paths into `params` (approval-packet-v1.md Section 2) the
     approval packet (0.13) redacts unconditionally -- the policy alone
@@ -839,6 +858,12 @@ class PolicyDecision(BaseModel):
     about is not itself news). `None`, not `[]`, when the policy carries no
     `untrusted_params` at all -- that is the one case this check never ran,
     and the receipt says so by recording nothing rather than an empty result."""
+    unlisted_matched: list[str] | None = None
+    """Which of this policy's own `known_values` params carried a value
+    outside its list -- `[]` when the policy declares `known_values` and every
+    named param's value was listed. `None`, not `[]`, when the policy declares
+    no `known_values` at all, or when the decision stopped before the check
+    ran -- the same convention `untrusted_matched` follows."""
     sequence_events_considered: int | None = None
     """How many of this session's own `sequence_events` rows this decision's
     own sequence check actually read, across every rule evaluated -- a real

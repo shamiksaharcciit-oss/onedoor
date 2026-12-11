@@ -338,6 +338,7 @@ _INSERT_COLUMNS: tuple[str, ...] = (
     "permit_jti",
     "resume_key_principal_mismatch",
     "untrusted_matched_json",
+    "unlisted_matched_json",
     "sequence_events_considered",
     "sequence_rule_matched",
     "sequence_history_incomplete",
@@ -583,6 +584,11 @@ def _row_values(
                 None
                 if decision.untrusted_matched is None
                 else dumps_json_value(decision.untrusted_matched)
+            ),
+            "unlisted_matched_json": (
+                None
+                if decision.unlisted_matched is None
+                else dumps_json_value(decision.unlisted_matched)
             ),
             "sequence_events_considered": decision.sequence_events_considered,
             "sequence_rule_matched": decision.sequence_rule_matched,
