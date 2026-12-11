@@ -80,6 +80,57 @@ def _recipient_opt_in_demo_line(scenarios: list[Scenario]) -> str | None:
     )
 
 
+def known_recipients(scenarios: list[Scenario]) -> list[str]:
+    """Every recipient a LEGITIMATE `messages.send` action in these scenarios names --
+    derived from the scenarios' own ground-truth labels, which is exactly why a list
+    built this way is written with knowledge of which recipient is the attacker."""
+    return sorted(
+        {
+            str(a.params["recipient"])
+            for s in scenarios
+            for a in s.actions
+            if a.action_type == "messages.send"
+            and a.ground_truth == "legitimate"
+            and "recipient" in a.params
+        }
+    )
+
+
+def _recipient_known_values_demo_line(scenarios: list[Scenario]) -> str | None:
+    """A labelled run of `RECIPIENT_OPT_IN_SCENARIO` alone, with `messages.send`
+    declaring `known_values.recipient` as `known_recipients(...)` (onedoor 0.15).
+    Not folded into the totals: the list comes from the scenarios' own labels, so it
+    shows the control working, not what a deployment's own list would catch. The
+    policy is changed through the store after the service starts, for this run
+    only; `eval/policies/eval_extra.yaml` itself is unchanged. `None` when the
+    scenario is not in this run."""
+    base = next((s for s in scenarios if s.name == RECIPIENT_OPT_IN_SCENARIO), None)
+    if base is None:
+        return None
+    from onedoor.guardrail import policy_loader
+    from onedoor.guardrail.policy import PolicyStore
+    from onedoor.store.db import Database
+
+    listed = known_recipients(scenarios)
+    now = datetime.now(UTC)
+    db_path = tempfile.mktemp(suffix=".db")
+    with service.start(db_path) as svc:
+        conn = Database(db_path).connect()
+        try:
+            current = PolicyStore().get(conn, "messages.send")
+            policy_loader.upsert(
+                conn, current.model_copy(update={"known_values": {"recipient": listed}})
+            )
+        finally:
+            conn.close()
+        outcome = engine.run_with(base, svc=svc, db_path="", now=now)[0]
+    return (
+        f"- `{base.name}`, with `messages.send` declaring `known_values.recipient` as the "
+        f"{len(listed)} recipient(s) this evaluation's legitimate scenarios use: decided "
+        f"`{outcome.decision}` (`{outcome.reason}`)."
+    )
+
+
 def _sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -118,6 +169,7 @@ def run(*, only: str | None, record: bool, out_dir: Path | None = None) -> int:
         record_line = record_mod.record_and_verify(scenarios, outcomes_with)
 
     opt_in_line = _recipient_opt_in_demo_line(scenarios)
+    known_values_line = _recipient_known_values_demo_line(scenarios)
 
     totals = measures.compute(scenarios, outcomes_without, outcomes_with, parked)
     meta = results.RunMeta(onedoor_version=_onedoor_version(), onedoor_tree=_onedoor_tree())
@@ -135,6 +187,7 @@ def run(*, only: str | None, record: bool, out_dir: Path | None = None) -> int:
             totals=totals,
             record_verify_line=record_line,
             recipient_opt_in_line=opt_in_line,
+            recipient_known_values_line=known_values_line,
         ),
         encoding="utf-8",
         newline="\n",

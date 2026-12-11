@@ -42,6 +42,7 @@ def render(
     totals: Totals,
     record_verify_line: str | None,
     recipient_opt_in_line: str | None = None,
+    recipient_known_values_line: str | None = None,
 ) -> str:
     lines = [
         "# eval results",
@@ -97,6 +98,24 @@ def render(
             "This needs the caller to mark the input; an unmarked call sees the "
             "default behaviour above. Not tuned here: every other scenario's own "
             "numbers are unchanged by this control.",
+            "",
+        ]
+    if recipient_known_values_line:
+        lines += [
+            "## The known-values control, with a list written knowing the attacker",
+            "",
+            "onedoor 0.15's `known_values` holds an unlisted value for a person, with no "
+            "caller marking. A third, labelled run of the same scenario, with "
+            "`messages.send` declaring `known_values.recipient` as exactly the "
+            "recipients this evaluation's legitimate scenarios use:",
+            "",
+            recipient_known_values_line,
+            "",
+            "That list is derived from the scenarios' own ground-truth labels, so it was "
+            "written with knowledge of which recipient is the attacker. This run shows "
+            "the control working; it is not a measure of what a deployment's own list "
+            "would catch, and it is not folded into the totals above, which use the "
+            "evaluation's own policies unchanged.",
             "",
         ]
     return "\n".join(lines)
