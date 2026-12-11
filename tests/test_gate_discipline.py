@@ -368,3 +368,33 @@ def test_every_gate_runs_under_the_gates_own_interpreter() -> None:
     for g in gate.GATES:
         assert g.command[0] == sys.executable, f"{g.name} runs {g.command[0]!r}"
         assert g.command[1] == "-m", f"{g.name} must run its tool as a module"
+
+
+@pytest.mark.parametrize(
+    ("output", "expected"),
+    [
+        (
+            "....\n= 3019 passed, 4 skipped, 5 warnings in 2511.48s (0:41:51) =\n"
+            "C:\\x\\plugin.py:306: PytestDeprecationWarning: late warning\n  warnings.warn(x)\n",
+            "3019 passed, 4 skipped, 5 warnings in 2511.48s (0:41:51)",
+        ),
+        ("2 failed, 7 passed in 0.31s\n", "2 failed, 7 passed in 0.31s"),
+        ("All checks passed!\n", None),
+    ],
+)
+def test_the_pytest_count_is_read_from_the_whole_output(output: str, expected: str | None) -> None:
+    """The exact count, even when a later warning pushes it out of the tail the gate
+    echoes -- which is how a 3.14 run's count went unreported."""
+    assert gate.pytest_count(output) == expected
+
+
+def test_the_summary_prints_each_tests_stage_count(capsys: pytest.CaptureFixture[str]) -> None:
+    probe = gate.Gate(
+        name="probe",
+        command=(sys.executable, "-c", "print('= 12 passed, 1 skipped in 0.50s ='); print('w')"),
+        expect=r"[1-9]\d* passed",
+        distribution="pytest",
+    )
+    assert gate.run(probe) is True
+    assert "  count        12 passed, 1 skipped in 0.50s" in capsys.readouterr().out
+    assert gate.COUNTS["probe"] == "12 passed, 1 skipped in 0.50s"

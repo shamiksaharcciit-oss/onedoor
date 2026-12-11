@@ -180,6 +180,27 @@ class _HeavyRunLock:
                 pass
 
 
+_PYTEST_SUMMARY = re.compile(
+    r"^=*\s*((?:\d+ (?:passed|failed|skipped|deselected|xfailed|xpassed|warnings?|errors?)"
+    r"(?:, )?)+ in [\d.]+s(?: \([^)]*\))?)\s*=*$",
+    re.MULTILINE,
+)
+
+
+def pytest_count(output: str) -> str | None:
+    """pytest's own final summary line ("3019 passed, 4 skipped, 5 warnings in
+    2511.48s (0:41:51)"), read from the stage's whole output -- not from whatever
+    happens to be its last few lines, which a late warning can push it out of.
+    `None` if pytest printed none."""
+    found = _PYTEST_SUMMARY.findall(output)
+    return found[-1].strip() if found else None
+
+
+COUNTS: dict[str, str] = {}
+"""The exact pytest count each `pytest` gate reported in this process, by gate
+name -- printed beside that gate in `--all`'s summary."""
+
+
 def _environment(gate: Gate) -> list[tuple[str, str]]:
     """What world this ran in. R048's law needs stating, not assuming."""
     try:
@@ -225,9 +246,14 @@ def run(gate: Gate, *, echo: bool = True) -> bool:
     contract = gate.satisfied_by(output)
     ok = completed.returncode == 0 and contract
 
+    count = pytest_count(output) if gate.distribution == "pytest" else None
+    if count is not None:
+        COUNTS[gate.name] = count
     if echo:
         print(f"  exit code    {completed.returncode}")
         print(f"  contract     {gate.expect!r} {'FOUND' if contract else 'NOT FOUND'}")
+        if count is not None:
+            print(f"  count        {count}")
         tail = [line for line in output.splitlines() if line.strip()][-3:]
         for line in tail:
             print(f"  > {line}")
@@ -273,7 +299,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.all:
             print("\n=== summary")
             for name, ok in results.items():
-                print(f"  {'PASS' if ok else 'FAIL'}  {name}")
+                count = f"  ({COUNTS[name]})" if name in COUNTS else ""
+                print(f"  {'PASS' if ok else 'FAIL'}  {name}{count}")
         return 0 if all(results.values()) else 1
     finally:
         if lock is not None:
