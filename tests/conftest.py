@@ -174,3 +174,23 @@ def pytest_terminal_summary(terminalreporter, exitstatus, config):
     terminalreporter.section("palette measurements")
     for line in lines():
         terminalreporter.write_line(line)
+
+
+@pytest.fixture(scope="session")
+def fresh_artifacts() -> Iterator[object]:
+    """A fresh sdist and wheel, built once per session from the staged tree into a
+    new empty directory (`tests/fresh_artifacts.py`); `dist/` is never read.
+
+    Built in the system temp directory, outside the repository -- deliberately not
+    through `tmp_path_factory`. The release gate's `packaging_parity` step runs these
+    tests in a nested pytest from the repository root, and a nested pytest that asks
+    for a temp path deletes the shared `--basetemp=.pytest-tmp` first: on Windows that
+    fails on whatever file the outer session still holds open there, and elsewhere it
+    deletes the outer session's temp files out from under it. The directory is
+    unique to this session and removed when it ends, even after a failure
+    (`session_build_dir`).
+    """
+    from tests.fresh_artifacts import build_fresh, session_build_dir  # noqa: PLC0415
+
+    with session_build_dir() as d:
+        yield build_fresh(d / "out")

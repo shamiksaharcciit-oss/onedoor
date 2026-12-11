@@ -15,7 +15,6 @@ from __future__ import annotations
 import subprocess
 import sys
 import tarfile
-from importlib.metadata import version
 from pathlib import Path
 
 import pytest
@@ -730,16 +729,13 @@ def test_a_matching_sdist_version_is_not_stale() -> None:
     assert _stale_sdist_reason(Path("onedoor-0.14.0.tar.gz"), "0.14.0") is None
 
 
-def test_the_ships_classifier_agrees_with_a_real_built_sdist() -> None:
+def test_the_ships_classifier_agrees_with_a_real_built_sdist(fresh_artifacts) -> None:  # type: ignore[no-untyped-def]
     """The classifier's `tests/` boundary is a claim about what setuptools
-    actually does, not an assumption -- skipped (not silently passed) when
-    no sdist has been built, same convention as
-    `tests/templates/test_pack.py::test_the_pack_is_in_the_built_wheel`.
-    Likewise skipped, not wrongly compared, when the newest sdist in `dist/`
-    is left over from a different release than the one currently checked
-    out (`_stale_sdist_reason`): a release gate always builds a fresh one
-    first, so this path exists for the ordinary dev loop, where `dist/` can
-    hold whatever an earlier `python -m build` left behind.
+    actually does, not an assumption -- checked against an sdist built fresh
+    from the staged tree for this session (`fresh_artifacts`), the same
+    artifact `tests/templates/test_pack.py::test_the_pack_is_in_the_built_wheel`
+    checks the wheel of. Never `dist/`: a sdist an earlier build left there,
+    even one with the same version, may not match the tree being tested.
 
     Checked both directions: every `tests/` member the real sdist actually
     carries must classify as shipped (no false negative -- a hit there
@@ -747,13 +743,10 @@ def test_the_ships_classifier_agrees_with_a_real_built_sdist() -> None:
     file under `tests/` must classify as not shipped (no false positive --
     a hit there would wrongly hard-fail the gate over something no user
     can download)."""
-    sdists = sorted((ROOT / "dist").glob("*.tar.gz"))
-    if not sdists:
-        pytest.skip("no sdist built; run `python -m build` to check packaging")
-    stale_reason = _stale_sdist_reason(sdists[-1], version("onedoor"))
-    if stale_reason is not None:
-        pytest.skip(stale_reason)
-    with tarfile.open(sdists[-1]) as t:
+    # Built fresh from the staged tree for this session (`fresh_artifacts`), never
+    # read from `dist/`: a same-version sdist an earlier build left there would
+    # otherwise be compared against a tree it was not built from.
+    with tarfile.open(fresh_artifacts.sdist) as t:
         names = {m.name.split("/", 1)[1] for m in t.getmembers() if m.isfile() and "/" in m.name}
     real_shipped_tests = {n for n in names if n.startswith("tests/")}
 

@@ -60,20 +60,18 @@ def _verdict(outcome) -> tuple[str, int]:
 # --- T1: it ships ------------------------------------------------------------------
 
 
-def test_the_pack_is_in_the_built_wheel() -> None:
+def test_the_pack_is_in_the_built_wheel(fresh_artifacts) -> None:  # type: ignore[no-untyped-def]
     """A repo directory does not travel in a wheel — the `0.3.0` class.
 
-    Skipped rather than silently passing when no wheel has been built: *absent* is not
-    *verified*, and a test that quietly passes with nothing to look at is the failure
-    this project keeps paying for.
+    Checked against a wheel built fresh from the staged tree for this session
+    (`fresh_artifacts`), never one left in `dist/` by an earlier build: *absent* is
+    not *verified*, and a stale wheel is not this tree's wheel.
     """
-    wheels = sorted((ROOT / "dist").glob("*.whl"))
-    if not wheels:
-        pytest.skip("no wheel built; run `python -m build` to check packaging")
-    names = set(zipfile.ZipFile(wheels[-1]).namelist())
+    wheel = fresh_artifacts.wheel
+    names = set(zipfile.ZipFile(wheel).namelist())
     for filename in PACK_FILES:
         assert f"onedoor/templates/payments/{filename}" in names, (
-            f"{filename} is missing from {wheels[-1].name} — the pack would not reach an "
+            f"{filename} is missing from {wheel.name} — the pack would not reach an "
             "installed onedoor at all"
         )
 

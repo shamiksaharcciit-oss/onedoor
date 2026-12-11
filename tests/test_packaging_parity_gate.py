@@ -36,6 +36,21 @@ def test_main_builds_a_real_sdist_and_the_parity_check_really_passes() -> None:
     assert main() == 0
 
 
+def test_the_nested_run_leaves_the_outer_sessions_temp_files_alone(tmp_path: Path) -> None:
+    """`main()` runs the parity tests in a nested pytest from the repository root,
+    which shares this session's `--basetemp=.pytest-tmp`. If anything in that nested
+    run asks for a temp path, pytest deletes the whole basetemp first: on Windows the
+    delete fails on a file this session holds open (WinError 32) and the step goes
+    red; elsewhere the file silently disappears. Both are caught here: a file held
+    open in this test's own temp directory, through a real run of the step."""
+    held = tmp_path / "held-open.db"
+    with held.open("wb") as handle:
+        handle.write(b"held by the outer session")
+        handle.flush()
+        assert main() == 0
+        assert held.exists()
+
+
 def test_the_export_holds_the_staged_tree_and_no_build_leftovers(tmp_path: Path) -> None:
     """Exactly the index: every staged path, and nothing a working tree can carry
     besides -- no `build/`, no `*.egg-info`, no `dist/`, no untracked file."""
