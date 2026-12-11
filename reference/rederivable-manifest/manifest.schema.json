@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "rederivable-manifest/1",
   "title": "Re-derivable verdict manifest",
-  "description": "Content-addressed receipt for a verdict v = I(E) with trust set T. Digest field names and algorithm are fixed by Core->Delivery Response 002 (2026-08-20): e_digest, i_digest, t_digest, v_digest, anchor_ref; SHA-256, lowercase hex, over canonical bytes (canonical.py). E, I, and T are carried as opaque digests so their preimages can evolve (e.g. verdict-instruments to stage-attribution instruments) without re-hashing frozen receipts.",
+  "description": "Content-addressed receipt for a verdict v = I(E) with trust set T. Digest field names and algorithm are fixed: e_digest, i_digest, t_digest, v_digest, anchor_ref; SHA-256, lowercase hex, over canonical bytes (canonical.py). E, I, and T are carried as opaque digests so their preimages can evolve (e.g. verdict-instruments to stage-attribution instruments) without re-hashing frozen receipts.",
   "type": "object",
   "required": ["schema", "created_at", "unicode_version", "evidence", "instrument", "trust", "verdict", "e_digest", "i_digest", "t_digest", "v_digest", "anchor_ref", "manifest_id"],
   "additionalProperties": false,
@@ -14,7 +14,7 @@
     },
     "unicode_version": {
       "type": "string",
-      "description": "Unicode Character Database version of the sealing runtime (E14). The ACJ v2 hash preimage itself is UCD-independent (no normalisation); this field makes UCD-sensitive instrument operations (e.g. casefold) diagnosable when a verifier on a different runtime cannot re-derive."
+      "description": "Unicode Character Database version of the sealing runtime. The ACJ v2 hash preimage itself is UCD-independent (no normalisation); this field makes UCD-sensitive instrument operations (e.g. casefold) diagnosable when a verifier on a different runtime cannot re-derive."
     },
     "evidence": {
       "type": "object",

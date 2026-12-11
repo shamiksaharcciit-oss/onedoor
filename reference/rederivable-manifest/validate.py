@@ -49,8 +49,8 @@ def _contained_evidence_path(evidence_dir: Path, ref: str) -> Path:
 
 def _nested(errs: list[str], m: dict, field: str, required: set[str],
             types: dict[str, type]) -> None:
-    """Enforce a nested object's exact key set and value types (Escalation 005:
-    additionalProperties: false must hold at every level, not only the top)."""
+    """Enforce a nested object's exact key set and value types
+    (additionalProperties: false must hold at every level, not only the top)."""
     v = m.get(field)
     if not isinstance(v, dict):
         errs.append(f"schema: {field} must be an object")
@@ -71,7 +71,7 @@ def _schema_check(m: dict) -> list[str]:
 
     Must agree with the normative schema at EVERY level — a receipt "verified" by
     one checker and invalid to another is the one thing a recompute-don't-trust
-    artifact can't afford (Escalation 005)."""
+    artifact can't afford."""
     errs: list[str] = []
     keys = set(m)
     if missing := _REQUIRED_KEYS - keys:
@@ -222,11 +222,11 @@ def selftest() -> int:
     check("datetime canonical", canon_datetime(dt) == "2026-09-01T00:00:00Z")
     check("fractional shortest", canon_datetime(dt.replace(microsecond=120000)).endswith("00.12Z"))
 
-    print("merkle (RFC 6962) - E12/E13 regressions:")
+    print("merkle (RFC 6962) regressions:")
     A, B, C = [hashlib.sha256(x).hexdigest() for x in (b"A", b"B", b"C")]
-    check("E12 closed: root([A,B,C]) != root([A,B,C,C])",
+    check("duplicate last leaf: root([A,B,C]) != root([A,B,C,C])",
           merkle_root([A, B, C]) != merkle_root([A, B, C, C]))
-    check("E13 closed: internal node does not pass as leaf",
+    check("internal node does not pass as leaf",
           merkle_root([merkle_root([A, B])]) != merkle_root([A, B]))
     all_ok = True
     for n in range(1, 34):
@@ -278,21 +278,21 @@ def selftest() -> int:
     check("unicode fixture verifies", good, "; ".join(errs))
     check("fidelity field carried", mu.get("fidelity") == "exact")
 
-    print("hardening (Escalations 004 minors + 005):")
+    print("hardening:")
     mt = dict(m2); mt["extra_field"] = "x"
     tp = tmp / "_extra_field.json"
     tp.write_bytes(canonical_bytes(mt))
     good, errs = verify(tp)
     check("top-level extra field rejected", not good and any("unexpected fields" in e for e in errs))
 
-    # Escalation 005 reproduction: nested extra field, honestly re-addressed.
+    # Reproduction: a nested extra field, honestly re-addressed.
     mt = {k: v for k, v in m2.items() if k != "manifest_id"}
     mt["evidence"] = {"ref": mt["evidence"]["ref"], "stages": ["ingestion", "rerank"]}
     mt["manifest_id"] = digest_bytes(canonical_bytes(mt))
     tp = tmp / "_nested_extra.json"
     tp.write_bytes(canonical_bytes(mt))
     good, errs = verify(tp)
-    check("E005 closed: nested extra field rejected",
+    check("nested extra field rejected",
           not good and any("evidence has unexpected fields" in e for e in errs))
 
     mt = dict(m2); mt["fidelity"] = "vibes"

@@ -1,10 +1,10 @@
 """Canonical-form rules for re-derivable receipts.
 
-Authoritative sources: Core->Delivery Response 002 (E8 + digest freeze) as amended
-by Response 004 (2026-08-20): ACJ v2 (no Unicode normalisation in the hash
-preimage, closing E14's UCD dependence for the canonicalisation path) and the
-RFC 6962 Merkle construction (closing E12/E13, found by delivery's adversarial
-probe of this artifact and verified independently by core).
+The canonical form below -- its "Rules (frozen)" list; named ACJ v2 in this
+codebase -- puts no Unicode normalisation in the hash preimage, so a digest
+does not depend on the runtime's Unicode Character Database version. Merkle
+trees follow RFC 6962 (leaf and node hashes domain-separated, split at the
+largest power of two smaller than the tree's size).
 
 Rules (frozen):
   1. Decimals: shortest exact fixed-point form. No exponent notation, no trailing
@@ -73,7 +73,7 @@ def canon_datetime(dt: datetime) -> str:
 def _check(obj):
     """Validate types for canonical structures. NO normalisation (ACJ v2):
     strings hash as the code points they contain, so the preimage is
-    independent of the runtime's Unicode Character Database version (E14)."""
+    independent of the runtime's Unicode Character Database version."""
     if isinstance(obj, str):
         return obj
     if isinstance(obj, list):
@@ -108,8 +108,8 @@ def digest_obj(obj) -> str:
 def digest_file(path) -> str:
     """Evidence files are archived verbatim and content-addressed as-is.
 
-    This is the load-bearing half of the two-discipline design (Response 004 /
-    E10): RECEIVED data is frozen and digested byte-for-byte, untransformed;
+    This is the load-bearing half of the two-discipline design: RECEIVED data
+    is frozen and digested byte-for-byte, untransformed;
     only structures the PDP GENERATES are canonicalised before hashing."""
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -119,9 +119,10 @@ def digest_file(path) -> str:
 
 
 # --------------------------- Merkle (RFC 6962 §2.1) ---------------------------
-# Patch authored by onedoor delivery (Escalation 004), verified independently by
-# core against a separately-written reference implementation, exhaustive
-# inclusion proofs for tree sizes 1-40, and five forgery classes.
+# The RFC 6962 §2.1 Merkle tree hash: leaf and node hashes are domain-separated
+# (0x00 / 0x01 prefixes), and a tree splits at the largest power of two smaller
+# than its size. Inclusion proofs are RFC 6962 §2.1.1 audit paths; their
+# verification follows RFC 9162 §2.1.3.2.
 
 _LEAF_PREFIX = b"\x00"
 _NODE_PREFIX = b"\x01"
@@ -157,8 +158,8 @@ def merkle_root(leaf_digests: list[str]) -> str:
     """Merkle root over lowercase-hex leaves. RFC 6962 §2.1.
 
     Domain-separated (leaf 0x00 / node 0x01) and split-at-power-of-two: two
-    different leaf sets cannot share a root (E12), and an internal node cannot
-    be presented as a leaf (E13)."""
+    different leaf sets cannot share a root, and an internal node cannot be
+    presented as a leaf."""
     return _root([bytes.fromhex(d) for d in leaf_digests]).hex()
 
 
@@ -180,7 +181,7 @@ def inclusion_proof(index: int, leaf_digests: list[str]) -> list[str]:
 
 def verify_inclusion(leaf_digest: str, index: int, tree_size: int,
                      path: list[str], root: str) -> bool:
-    """Recompute the root from a leaf and its audit path. RFC 6962 §2.1.2.
+    """Recompute the root from a leaf and its audit path. RFC 9162 §2.1.3.2.
 
     The path is ordered leaf-to-root, so the walk reduces (fn, sn) bottom-up.
     Computing the split top-down against a bottom-up path silently fails every

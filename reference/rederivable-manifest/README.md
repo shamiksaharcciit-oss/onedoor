@@ -4,21 +4,19 @@ Reference implementation of the **content-addressed, re-derivable verdict manife
 a receipt for a verdict `v = I(E)` (pure instrument over frozen evidence, with declared
 trust set `T`) that an independent party can **recompute rather than trust**.
 
-**Provenance.** Reconstructed 2026-08-20 to conform to *Core→Delivery Response 002*
-(digest fields `e_digest`, `i_digest`, `t_digest`, `v_digest`, `anchor_ref` — SHA-256,
-lowercase hex, over canonical bytes), then hardened per *Escalation 004 / Response 004*
-the same day: the Merkle layer is now **RFC 6962** (leaf/node domain separation,
-split-at-power-of-two — closing the duplicate-last-node collision E12 and the
-internal-node-as-leaf forgery E13, both found by onedoor delivery's adversarial probe
-and independently verified by core) with `inclusion_proof`/`verify_inclusion`; the
-canonical form is **ACJ v2** — no Unicode normalisation in the hash preimage, so
-digests are independent of the runtime's UCD version (E14), with `unicode_version`
-recorded in every manifest so UCD-sensitive instrument operations stay diagnosable;
-`verify()` now enforces the schema, checks the `schema` field, and refuses evidence-ref
-path traversal. **v3** (same day, per forensics Escalations 005/006 intake): the
-structural check descends into nested objects, so `validate.py` and the normative
-schema provably agree (E005 closed — the self-test reproduces the honest nested-field
-smuggle and both reject it); an OPTIONAL `fidelity` field (`"exact" | "attested"`)
+**Provenance.** Reconstructed with fixed digest fields (`e_digest`,
+`i_digest`, `t_digest`, `v_digest`, `anchor_ref` — SHA-256, lowercase hex, over
+canonical bytes), then hardened: the Merkle layer is now **RFC 6962**
+(leaf/node domain separation, split-at-power-of-two — so a leaf list with its last
+leaf repeated cannot share a root with the original, and an internal node cannot be
+presented as a leaf) with `inclusion_proof`/`verify_inclusion`; the canonical form is
+**ACJ v2** — no Unicode normalisation in the hash preimage, so digests are independent
+of the runtime's UCD version, with `unicode_version` recorded in every manifest so
+UCD-sensitive instrument operations stay diagnosable; `verify()` now enforces the
+schema, checks the `schema` field, and refuses evidence-ref path traversal. **v3**: the
+structural check descends into nested objects, so `validate.py` and
+the normative schema agree at every level (the self-test reproduces a nested
+extra-field smuggle and both reject it); an OPTIONAL `fidelity` field (`"exact" | "attested"`)
 gives Arm-E vs Arm-W receipts on-face distinguishability (a different axis from
 `trust.set`); the self-test seals only into a temp dir, never the artifact's own
 `manifests/` (closing the stray-receipt trap found on a no-unlink mount); and a
