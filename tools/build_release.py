@@ -57,7 +57,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 REQUIRED_VERSIONS: dict[str, str] = {
-    "setuptools": "84.0.0",
+    "setuptools": "84.2.1",
     "wheel": "0.48.0",
     "build": "1.6.1",
 }

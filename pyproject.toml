@@ -4,7 +4,7 @@ version = "0.14.0"
 description = "A tiered guardrail/policy engine for agentic systems: default-deny, bounds, caps, approvals, dry-run, kill switch, and reversibility as a precondition for autonomy."
 readme = "README.md"
 requires-python = ">=3.12"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
 authors = [{ name = "Shamik Saha" }]
 classifiers = [
     "Programming Language :: Python :: 3.12",
@@ -319,7 +319,7 @@ module = ["onedoor._vendor.*"]
 ignore_errors = true
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]

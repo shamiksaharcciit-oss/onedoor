@@ -215,10 +215,10 @@ def test_build_release_refuses_a_wrong_tool_version(monkeypatch: pytest.MonkeyPa
     import build_release  # noqa: PLC0415
 
     def _wrong_version(package: str) -> str:
-        return "84.2.1" if package == "setuptools" else build_release.REQUIRED_VERSIONS[package]
+        return "84.0.0" if package == "setuptools" else build_release.REQUIRED_VERSIONS[package]
 
     monkeypatch.setattr(build_release, "installed_version", _wrong_version)
-    with pytest.raises(SystemExit, match="setuptools is '84.2.1', not '84.0.0'"):
+    with pytest.raises(SystemExit, match="setuptools is '84.0.0', not '84.2.1'"):
         build_release.check_pinned_versions()
 
 
