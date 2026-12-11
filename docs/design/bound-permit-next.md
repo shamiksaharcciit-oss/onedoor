@@ -14,6 +14,18 @@ is still open.
 
 ## Modes of currentness
 
+**Built (0.15), as two separate optional hooks on `verify()`, one vocabulary
+(`StatusAnswer`: current / superseded / unreachable):** `status_list_lookup`
+(the permit's claims) and `freshness_verifier` (a stapled, issuer-signed
+statement in the new `AADP-Permit-Freshness` field, `RecipientRequest.
+freshness_token`, checked for typ, issuer signature, `iss`/`jti` binding and
+lifetime before the hook sees it). A stapled statement is tried first, then
+the list lookup. With a stapled hook configured and no statement, the result
+is could-not-check with dependency `freshness-absent`, never a refusal and
+never verified. Superseded is `stale-policy` (V17). The recipient side stays
+separate from `onedoor.guardrail.mandate`, as the second open question below
+leaned. The text below is the note as first posed.
+
 A time-bounded permit proves a decision was taken; it does not prove the
 policy or the referenced mandate was still in force between issuance and
 presentation. `onedoor/permit/recipient.py`'s `verify()` already declares two

@@ -8,11 +8,11 @@ crypto tests (the mandate-layer deferral tests never assert on a pre-broken
 fixture).
 
 Not every `RefusalReason` value is reachable through `verify()` today:
-`REPLAYED`, `STALE_POLICY`, `MANDATE_REVOKED` and `STATUS_UNAVAILABLE` are not
-returned anywhere in `recipient.py` (the last three are `status-checked`
-currentness and mandate-status polling, neither implemented -- see
-`docs/design/bound-permit-next.md`). This file does not fabricate tests for
-reasons the code cannot produce.
+`REPLAYED`, `MANDATE_REVOKED` and `STATUS_UNAVAILABLE` are not returned as a
+refusal reason anywhere in `recipient.py` (`STATUS_UNAVAILABLE`'s value is used
+as a could-not-check dependency instead). `STALE_POLICY` is, through
+`status-checked` currentness -- see `test_recipient_status_checked.py`. This
+file does not fabricate tests for reasons the code cannot produce.
 """
 
 from __future__ import annotations
@@ -75,6 +75,7 @@ class Fixture:
     presenter_private: Ed25519PrivateKey
     issuer_public: bytes
     claims: dict[str, object]
+    issuer_private: Ed25519PrivateKey | None = None
 
 
 def _build(
@@ -175,6 +176,7 @@ def _build(
         presenter_private=presenter_priv,
         issuer_public=issuer_pub,
         claims=claims,
+        issuer_private=issuer_priv,
     )
 
 

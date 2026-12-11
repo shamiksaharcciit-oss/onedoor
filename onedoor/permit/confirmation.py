@@ -73,6 +73,7 @@ newer revision adds."""
 _COULD_NOT_CHECK_STEP_IN_PROGRESS: dict[str, int] = {
     "presenter-key-directory": 8,
     "status-unavailable": 10,
+    "freshness-absent": 10,
     "consume-store": 13,
 }
 """`recipient.verify`'s three dependencies, and the step that was in progress
@@ -86,7 +87,10 @@ _IAT_WINDOW_SKEW_SECONDS = 60
 own clock-skew ceiling (`recipient.DEFAULT_CLOCK_SKEW_SECONDS`), reused here
 for the confirmation's `iat` window (format note §7 row 1)."""
 
-_DEPENDENCY_PAYLOAD_NAME: dict[str, str] = {"status-unavailable": "status"}
+_DEPENDENCY_PAYLOAD_NAME: dict[str, str] = {
+    "status-unavailable": "status",
+    "freshness-absent": "status",
+}
 """Format note §2.1/§10 name the status dependency `status`, one of exactly
 three (`consume-store`, `presenter-key-directory`, `status`). `"status-unavailable"`
 is `recipient.verify`'s own internal name for the same dependency (it is also

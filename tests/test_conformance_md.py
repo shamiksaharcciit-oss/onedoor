@@ -120,6 +120,8 @@ def test_bound_permit_next_citations_name_a_heading_that_exists() -> None:
         (CONFORMANCE_MD, _citations_in_markdown),
         (TEST_CONFORMANCE_VECTORS_PY, _citations_in_python),
     ):
+        if "bound-permit-next.md" not in source.read_text(encoding="utf-8"):
+            continue  # cites nothing there (a gap it pointed at was closed); nothing to check
         cited = extract(source)
         assert cited, f"{source.name} cites bound-permit-next.md but names no heading"
         missing = [h for h in cited if h not in headings]

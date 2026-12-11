@@ -87,11 +87,15 @@ forwarding this one.
 A bound permit does not, on its own, prove that the policy behind a decision,
 or an authority it deferred to, is still current at the moment it is
 presented — only that it was current when the decision was taken, within the
-permit's short lifetime. Every permit today carries only that time bound: a
-stronger currentness check (confirming, at presentation time, that nothing
-has since been superseded or revoked) is recognized in the recipient check's
-claim vocabulary but always reports as unavailable, since no such mechanism
-is wired in yet. That mechanism, referencing an external authorization
-authority by digest, and a signed record both sides of a cross-domain action
-can check, are documented as design work, not yet built, in
-`docs/design/bound-permit-next.md`.
+permit's short lifetime. onedoor issues every permit with only that time
+bound. A recipient can check a `status-checked` permit (since 0.15) through
+either of two optional hooks on `verify()`: `status_list_lookup`, its own
+lookup of the issuer's status list, or `freshness_verifier`, which reads a
+short-lived, issuer-signed freshness statement the presenter sends in the
+`AADP-Permit-Freshness` field (typ `aadp-permit-freshness+jwt`, naming the
+permit's `iss` and `jti`). Both answer current / superseded / unreachable;
+superseded is refused as `stale-policy`. With no statement and no list
+lookup the result is could-not-check (`freshness-absent` when only the
+stapled hook is configured, `status-unavailable` otherwise), never verified;
+what to do with it is the recipient's own policy. The design is in
+`docs/design/bound-permit-next.md`, "Modes of currentness".

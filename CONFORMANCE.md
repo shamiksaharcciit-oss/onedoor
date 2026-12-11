@@ -171,7 +171,7 @@ against real tests in `tests/permit/test_conformance_vectors.py`'s
 | V14 | Unknown `authorization_details` type -> `unknown-authorization-type` | Implemented |
 | V15 | Action type outside the issuer's scope -> `issuer-out-of-scope` | Implemented |
 | V16 | Amount above the issuer's limit -> `issuer-out-of-scope` | Implemented |
-| V17 | `status-checked`, policy version superseded -> `stale-policy` | **Gap** -- no status mechanism exists; see §4 |
+| V17 | `status-checked`, policy version superseded -> `stale-policy` | Implemented |
 | V18 | `status-checked`, endpoint unreachable -> `status-unavailable` (could-not-check) | Implemented |
 | V19 | Mandate digest differs from the evaluated AAE -> `mandate-mismatch` | Implemented |
 | V20 | Referenced AAE evaluates to `PENDING` -> `mandate-pending` | Implemented |
@@ -180,7 +180,7 @@ against real tests in `tests/permit/test_conformance_vectors.py`'s
 | V23 | Consume store unavailable -> could-not-check, not a denial | Implemented |
 | V24 | Local policy denies -> permit not consumed | Implemented |
 
-23 of 24 implemented; 1 disclosed gap (V17).
+24 of 24 implemented; no disclosed gaps.
 
 `jti` is minted independently of any other record onedoor keeps (at least
 128 random bits), per profile -00 §3.2; the mapping back to the intent it
@@ -207,11 +207,6 @@ token to return; this is 0.10's own change to it, not -00's.)
 
 ## 4. Open gaps, and where they are tracked
 
-- **V17 (status-checked currentness).** `currentness: "status-checked"`
-  always reports `could-not-check`; no status mechanism (list lookup or
-  stapled freshness) is wired in. Design options are laid out in
-  [`docs/design/bound-permit-next.md`](docs/design/bound-permit-next.md),
-  under "Modes of currentness".
 - **The mandate reference, issuer side.** The recipient side of a referenced
   mandate (step 11) is implemented; nothing on the issuer side yet populates
   a permit's `mandate` claim from onedoor's own mandate-layer deferral. See

@@ -57,6 +57,37 @@ MandateEvaluator = Callable[[dict[str, object]], MandateEvaluation]
 verdict and the evaluated AAE's own `mandate_digest`. `None` (the default) means
 this recipient supports no mandate type at all."""
 
+
+class StatusAnswer(StrEnum):
+    """What a status mechanism says about a `status-checked` permit (V17). Both
+    hooks below answer in this one vocabulary."""
+
+    CURRENT = "current"
+    SUPERSEDED = "superseded"
+    UNREACHABLE = "unreachable"
+
+
+StatusListLookup = Callable[[dict[str, object]], StatusAnswer]
+"""A deployment's status-list lookup: given the permit's claims (its `jti`,
+`policy_version`, `mandate`), asks the issuer's list. `None` (the default):
+no list lookup."""
+
+FreshnessVerifier = Callable[[dict[str, object]], StatusAnswer]
+"""A deployment's reading of a stapled freshness statement: given the
+statement's claims, AFTER `verify()` has checked its type, its issuer
+signature, that it names this permit's `iss` and `jti`, and its lifetime.
+`None` (the default): stapled statements are not used."""
+
+FRESHNESS_TYP = "aadp-permit-freshness+jwt"
+"""The `typ` a freshness statement's header must carry, so a permit (also
+issuer-signed, also naming `iss` and `jti`) can never stand in for one."""
+
+FRESHNESS_ABSENT = "freshness-absent"
+"""The could-not-check dependency when a stapled-freshness hook is configured,
+the permit is `status-checked`, and the presenter sent no statement (and no
+list lookup answered instead). Could-not-check is never verified; what to do
+with it is the recipient's own policy."""
+
 LocalPolicy = Callable[[dict[str, object]], bool]
 """profile §8.1 step 12: the recipient's own policy, given the permit's claims."""
 
@@ -233,6 +264,14 @@ class RecipientRequest:
     (profile §4.3). Derivation is specific to each registered action type and is
     not this module's job; a caller that cannot derive A yet (an unknown
     authorization type) passes `None`."""
+    freshness_token: str | None = None
+    """The bytes of the `AADP-Permit-Freshness` field, or `None` if absent: a
+    short-lived statement, signed by the permit's own issuer, about whether this
+    permit is still current (V17, stapled freshness). Not one of the components
+    the presenter's HTTP signature covers (that list is fixed, profile §4.2); it
+    is bound by its own content instead -- issuer-signed, naming this permit's
+    `iss` and `jti`, short-lived -- so a presenter can withhold one but cannot
+    forge or transplant it."""
 
 
 def _fail(
@@ -251,6 +290,53 @@ def _could_not_check(dependency: str, detail: str = "") -> VerificationResult:
     return VerificationResult(
         status=VerificationStatus.COULD_NOT_CHECK, dependency=dependency, detail=detail
     )
+
+
+def _check_freshness(
+    token: str,
+    *,
+    issuer_public_key: bytes,
+    iss: str,
+    jti: str,
+    now_ts: float,
+    skew_seconds: float,
+) -> dict[str, object] | VerificationResult | None:
+    """A stapled freshness statement's own checks, before any deployment hook sees
+    it. Returns its claims when it is well-formed, signed by the permit's own
+    issuer, names this permit's `iss` and `jti`, and is within its lifetime;
+    `None` when it has merely expired (treated as absent -- could-not-check, never
+    a refusal, never verified); a step-10 refusal when it is malformed, of the
+    wrong `typ`, not signed by this issuer, or about another permit -- that is a
+    forged or transplanted statement, not a missing one."""
+    try:
+        header, fclaims, signing_input, signature = jws.parse(token)
+    except jws.MalformedJWS as exc:
+        return _fail(10, RefusalReason.MALFORMED, f"freshness statement: {exc}")
+    if header.get("typ") != FRESHNESS_TYP:
+        return _fail(
+            10, RefusalReason.MALFORMED, f"freshness statement typ is {header.get('typ')!r}"
+        )
+    try:
+        key = __import__(
+            "cryptography.hazmat.primitives.asymmetric.ed25519", fromlist=["Ed25519PublicKey"]
+        )
+        key.Ed25519PublicKey.from_public_bytes(issuer_public_key).verify(signature, signing_input)
+    except Exception:  # noqa: BLE001 - any verification failure is a refusal, never a crash
+        return _fail(
+            10,
+            RefusalReason.SIGNATURE_INVALID,
+            "the freshness statement's signature does not verify",
+        )
+    if fclaims.get("iss") != iss or fclaims.get("jti") != jti:
+        return _fail(10, RefusalReason.MALFORMED, "the freshness statement names another permit")
+    f_iat, f_exp = _as_int(fclaims.get("iat")), _as_int(fclaims.get("exp"))
+    if f_iat is None or f_exp is None or fclaims.get("status") not in ("current", "superseded"):
+        return _fail(10, RefusalReason.MALFORMED, "the freshness statement's claims are malformed")
+    if now_ts > f_exp + skew_seconds:
+        return None
+    if now_ts < f_iat - skew_seconds:
+        return _fail(10, RefusalReason.MALFORMED, "the freshness statement is not yet valid")
+    return dict(fclaims)
 
 
 def _as_int(value: object) -> int | None:
@@ -274,6 +360,8 @@ def verify(
     mandate_evaluator: MandateEvaluator | None = None,
     mandate_optional_action_types: frozenset[str] = frozenset(),
     clock_skew_seconds: int = DEFAULT_CLOCK_SKEW_SECONDS,
+    status_list_lookup: StatusListLookup | None = None,
+    freshness_verifier: FreshnessVerifier | None = None,
 ) -> VerificationResult:
     """The 13 ordered steps of profile §8.1. Stops at the first failure.
 
@@ -523,11 +611,42 @@ def verify(
     # --- 10. currentness ---
     currentness = claims.get("currentness")
     if currentness == "status-checked":
-        return _could_not_check(
-            RefusalReason.STATUS_UNAVAILABLE.value,
-            "status-checked currentness is declared but no status mechanism is configured",
-        )
-    if currentness != "time-bounded":
+        # Two separate, optional mechanisms, one vocabulary (`StatusAnswer`): a
+        # stapled statement the presenter sent, if a verifier is configured, else
+        # the deployment's list lookup, else could-not-check. Could-not-check is
+        # never verified, and nothing past this step runs for it.
+        answer: StatusAnswer | None = None
+        dependency = RefusalReason.STATUS_UNAVAILABLE.value
+        detail = "status-checked currentness is declared but no status mechanism is configured"
+        if freshness_verifier is not None:
+            if request.freshness_token:
+                checked = _check_freshness(
+                    request.freshness_token,
+                    issuer_public_key=entry.public_key,
+                    iss=iss,
+                    jti=jti,
+                    now_ts=now_ts,
+                    skew_seconds=skew.total_seconds(),
+                )
+                if isinstance(checked, VerificationResult):
+                    return checked
+                if checked is None:
+                    dependency, detail = FRESHNESS_ABSENT, "the freshness statement has expired"
+                else:
+                    answer = freshness_verifier(checked)
+            else:
+                dependency, detail = FRESHNESS_ABSENT, "no freshness statement was presented"
+        if answer is None and status_list_lookup is not None:
+            answer = status_list_lookup(dict(claims))
+        if answer is None:
+            return _could_not_check(dependency, detail)
+        if answer is StatusAnswer.SUPERSEDED:
+            return _fail(10, RefusalReason.STALE_POLICY, "the permit's status is superseded")
+        if answer is not StatusAnswer.CURRENT:
+            return _could_not_check(
+                RefusalReason.STATUS_UNAVAILABLE.value, "the status mechanism was unreachable"
+            )
+    elif currentness != "time-bounded":
         return _fail(
             10, RefusalReason.LIFETIME_INVALID, f"unknown currentness mode: {currentness!r}"
         )

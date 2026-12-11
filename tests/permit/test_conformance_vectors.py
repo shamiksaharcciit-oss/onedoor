@@ -78,10 +78,8 @@ VECTOR_STATUS: dict[str, tuple[str, str]] = {
         "test_recipient.py::test_an_amount_over_the_issuers_limit_is_out_of_scope",
     ),
     "V17": (
-        GAP,
-        "no status mechanism is implemented (currentness is always 'time-bounded' or "
-        "an unimplemented 'status-checked'); STALE_POLICY is unreachable. See "
-        'docs/design/bound-permit-next.md, under "Modes of currentness".',
+        IMPLEMENTED,
+        "test_recipient_status_checked.py::test_a_superseded_statement_is_stale_policy",
     ),
     "V18": (IMPLEMENTED, "test_recipient.py::test_status_checked_currentness_could_not_be_checked"),
     "V19": (IMPLEMENTED, "test_recipient.py::test_a_mandate_digest_mismatch_is_refused"),
@@ -106,8 +104,8 @@ def test_every_vector_in_the_manifest_has_a_traced_status() -> None:
 def test_the_gap_count_matches_what_the_report_should_say() -> None:
     implemented = sum(1 for status, _ in VECTOR_STATUS.values() if status == IMPLEMENTED)
     gaps = sum(1 for status, _ in VECTOR_STATUS.values() if status == GAP)
-    assert implemented == 23
-    assert gaps == 1
+    assert implemented == 24
+    assert gaps == 0
     assert implemented + gaps == len(VECTOR_IDS) == 24
 
 
@@ -138,6 +136,9 @@ def test_every_test_vector_status_names_actually_exists() -> None:
     tests_by_file = {
         "this file": _defined_tests(this_file),
         "test_recipient.py": _defined_tests(recipient_file),
+        "test_recipient_status_checked.py": _defined_tests(
+            this_file.parent / "test_recipient_status_checked.py"
+        ),
     }
 
     missing = []
