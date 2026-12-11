@@ -358,3 +358,13 @@ def test_the_lint_gates_contract_carries_no_count_and_is_unaffected() -> None:
     zero-examined rule to bind to. Documented as a deliberate non-case, not a gap."""
     lint = next(g for g in gate.GATES if g.name == "lint")
     assert lint.satisfied_by("All checks passed!")
+
+
+def test_every_gate_runs_under_the_gates_own_interpreter() -> None:
+    """Never a bare `python`/`pytest`/`ruff`/`mypy` for the OS to find: from inside a
+    Windows venv a bare `python` resolved to the BASE interpreter (no `build` there),
+    and `pytest` to whichever venv came first on PATH, so a gate run "on 3.14" ran its
+    tests on 3.12. Every command starts with this interpreter, tools through `-m`."""
+    for g in gate.GATES:
+        assert g.command[0] == sys.executable, f"{g.name} runs {g.command[0]!r}"
+        assert g.command[1] == "-m", f"{g.name} must run its tool as a module"

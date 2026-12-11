@@ -16,8 +16,11 @@ not just a failure -- into a non-zero exit.
 
 from __future__ import annotations
 
+import io
 import subprocess
 import sys
+import tarfile
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,16 +41,40 @@ def exit_code_for(pytest_stdout: str, pytest_returncode: int) -> int:
     return pytest_returncode
 
 
+def export_staged_tree(dest: Path) -> None:
+    """Write the STAGED tree -- what the next commit will hold -- into `dest`:
+    `git write-tree` names the index as a tree object (no ref moves) and
+    `git archive` exports exactly that. Never `HEAD` (this gate runs before the
+    commit it checks) and never the working tree: a working tree carries
+    whatever an earlier build, an editable install from another venv, or an
+    unstaged edit left behind (`build/`, `*.egg-info`, untracked files), and a
+    build run inside it can depend on any of that."""
+    tree = subprocess.run(
+        ["git", "write-tree"], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    archive = subprocess.run(
+        ["git", "archive", "--format=tar", tree], cwd=ROOT, capture_output=True, check=True
+    ).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(dest, filter="data")
+
+
 def main() -> int:
     # No `--sdist`/`--wheel` flag: plain `python -m build` makes both, the
-    # one invocation this gate needs for both parity tests below.
-    build = subprocess.run(
-        [sys.executable, "-m", "build", "--outdir", "dist"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    # one invocation this gate needs for both parity tests below. Built in a
+    # clean export of the staged tree, written to this repository's own
+    # `dist/`, where both parity tests look.
+    with tempfile.TemporaryDirectory(prefix="onedoor-parity-") as tmp:
+        source = Path(tmp) / "src"
+        source.mkdir()
+        export_staged_tree(source)
+        build = subprocess.run(
+            [sys.executable, "-m", "build", "--outdir", str(ROOT / "dist")],
+            cwd=source,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
     if build.returncode != 0:
         sys.stdout.write(build.stdout)
         sys.stderr.write(build.stderr)

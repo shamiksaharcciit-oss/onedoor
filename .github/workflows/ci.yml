@@ -26,9 +26,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # pyproject declares requires-python = ">=3.12". Both supported minors
-        # are tested so a 3.13-only regression cannot reach main unnoticed.
-        python-version: ["3.12", "3.13"]
+        # pyproject declares requires-python = ">=3.12". Every supported minor
+        # is tested, 3.14 included, so a regression on any one of them cannot
+        # reach main unnoticed (tests/test_ci_matrix.py pins this list).
+        python-version: ["3.12", "3.13", "3.14"]
 
     steps:
       - uses: actions/checkout@v7

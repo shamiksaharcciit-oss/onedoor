@@ -64,22 +64,39 @@ class Gate:
         return re.search(self.expect, output) is not None
 
 
+# Every gate runs under the interpreter running this script -- never a bare
+# `python`/`pytest`/`ruff`/`mypy` found by the OS. On Windows a venv's python.exe
+# is a launcher for the base interpreter, and a bare name is searched for first
+# in the RUNNING executable's directory: from inside a venv, `python` resolved to
+# the base interpreter (no `build` installed there) and `pytest` to whichever
+# venv came first on PATH -- so a gate run "on 3.14" ran its tests on 3.12, and
+# the environment header, which describes this process, said otherwise.
+_PY = sys.executable
+
 GATES: tuple[Gate, ...] = (
-    Gate("lint", ("ruff", "check", "."), r"All checks passed!", "ruff"),
-    Gate("format", ("ruff", "format", "--check", "."), r"[1-9]\d* files already formatted", "ruff"),
+    Gate("lint", (_PY, "-m", "ruff", "check", "."), r"All checks passed!", "ruff"),
     Gate(
-        "types", ("mypy", "onedoor"), r"Success: no issues found in [1-9]\d* source files", "mypy"
+        "format",
+        (_PY, "-m", "ruff", "format", "--check", "."),
+        r"[1-9]\d* files already formatted",
+        "ruff",
     ),
-    Gate("tests", ("pytest", "-q"), r"[1-9]\d* passed", "pytest"),
+    Gate(
+        "types",
+        (_PY, "-m", "mypy", "onedoor"),
+        r"Success: no issues found in [1-9]\d* source files",
+        "mypy",
+    ),
+    Gate("tests", (_PY, "-m", "pytest", "-q"), r"[1-9]\d* passed", "pytest"),
     Gate(
         "shipped_text",
-        ("python", "-m", "scripts.check_shipped_text", "--skip-build"),
+        (_PY, "-m", "scripts.check_shipped_text", "--skip-build"),
         r"(?s)scanned: [1-9]\d* tracked file\(s\).*CHECK OK",
         "onedoor",
     ),
     Gate(
         "packaging_parity",
-        ("python", "-m", "scripts.packaging_parity_gate"),
+        (_PY, "-m", "scripts.packaging_parity_gate"),
         r"PACKAGING PARITY OK",
         "build",
     ),
