@@ -83,6 +83,29 @@ def core_digest(request_id: object, action_type: str, params: dict[str, JsonValu
     )
 
 
+RATIFIED_ID_PREFIX = "approval:"
+"""A bound permit's `mandate.id` for a ratified deferral: this prefix and the id of
+the approval the mandate authority ratified. Anything else that is not the digest
+itself is not a reference onedoor issues."""
+
+
+def reference(digest: str, *, ratified_approval_id: int | None = None) -> dict[str, str]:
+    """The bound permit's `mandate` claim (bound-permit-next.md, "The mandate
+    reference"): `{type, id, digest}`, type `CORE_DIGEST_KIND`. Derived server-side
+    only, from the configured resolver's consultation -- never from anything a caller
+    sends.
+
+    `id` is the digest itself when the mandate layer was consulted and answered
+    PERMIT (consulted, no ratification), or `approval:<id>` naming the approval the
+    mandate authority ratified when a PENDING was ratified and resumed. A reader
+    tells the two apart by whether `id == digest`. Not AAE-interoperable, like
+    `core_digest` itself; the type says so rather than claiming `aae`."""
+    ident = (
+        digest if ratified_approval_id is None else f"{RATIFIED_ID_PREFIX}{ratified_approval_id}"
+    )
+    return {"type": CORE_DIGEST_KIND, "id": ident, "digest": digest}
+
+
 def _params_bytes(params: dict[str, JsonValue]) -> bytes:
     """The same params, canonically rendered -- not the frozen received bytes.
 

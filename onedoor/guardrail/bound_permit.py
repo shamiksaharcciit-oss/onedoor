@@ -68,6 +68,7 @@ def issue(
     now: datetime,
     lifetime_seconds: int = DEFAULT_LIFETIME_SECONDS,
     packet_digest: str | None = None,
+    mandate_reference: dict[str, str] | None = None,
 ) -> str:
     """Issue a bound permit JWS, compact form, for one permitted action.
 
@@ -87,6 +88,11 @@ def issue(
     exist as claims and are not re-asserted a second time for this. `None`
     (the default) omits the claim entirely, the same conditional
     `policy_version` already follows just below.
+
+    `mandate_reference` (bound-permit-next.md, "The mandate reference") becomes
+    the `mandate` claim, `{type, id, digest}` as `onedoor.guardrail.mandate.
+    reference` builds it. Set only by the decision path, from its own mandate
+    consultation; `None` (no consultation) omits the claim -- absent, not null.
     """
     if policy.present_bound is None or policy.bound_permit_action_type is None:
         raise BoundPermitUnavailable("policy declares no present_bound/bound_permit_action_type")
@@ -120,5 +126,7 @@ def issue(
         claims["policy_version"] = policy_version
     if packet_digest is not None:
         claims["packet_digest"] = packet_digest
+    if mandate_reference is not None:
+        claims["mandate"] = dict(mandate_reference)
     header: dict[str, object] = {"alg": "EdDSA", "kid": issuer_key_id, "typ": "aadp-permit+jwt"}
     return jws_encode(header, claims, issuer_private_key)

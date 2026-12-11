@@ -82,9 +82,21 @@ mandate itself. `onedoor/permit/recipient.py` already implements the
 recipient-side rules for this reference at step 11: an evaluator hook,
 digest-mismatch refusal, PERMIT/DENY/PENDING handling, and an
 optional-action-types escape hatch for permits that carry no evaluator at all.
-What is missing is the **issuer** side: nothing in
-`onedoor/guardrail/bound_permit.py` populates a `mandate` claim, and nothing in
-`onedoor/guardrail/mandate.py` (the existing mandate-layer deferral) produces the
+**Built (0.15): the issuer side.** `bound_permit.issue` takes an optional
+`mandate_reference` and carries it as the `mandate` claim; the decision path
+derives it server-side (`mandate.reference`), never from anything a caller
+sends. `type` is `onedoor/mandate-core-digest/1` (`mandate.CORE_DIGEST_KIND`),
+not `aae`, since the digest is onedoor's own `core_digest`. It is carried when
+the configured resolver was consulted and answered PERMIT (`id` is the digest
+itself: consulted, no ratification) and when a PENDING was ratified and
+resumed (`id` is `approval:<n>`, the approval the authority ratified); with no
+consultation the claim is absent, not null. On the recipient side,
+`onedoor.permit.mandate_reference.read` tells the two shapes apart for a
+deployment's `MandateEvaluator`. The text below is the note as first posed.
+
+What was missing was the **issuer** side: nothing in
+`onedoor/guardrail/bound_permit.py` populated a `mandate` claim, and nothing in
+`onedoor/guardrail/mandate.py` (the existing mandate-layer deferral) produced the
 reference shape a bound permit would carry.
 
 **Attachment point.** `onedoor/guardrail/mandate.py` already computes

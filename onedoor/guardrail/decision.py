@@ -848,6 +848,19 @@ def _decide_and_reserve(
         #     second round of mandate consultation.
         mandate_core_digest_value: str | None = None
         mandate_combined = False
+        # The bound permit's `mandate` claim: derived here, from this decision's own
+        # consultation or the ratified approval a resumption resumes -- never from
+        # anything the caller sends. `None` means no consultation: the claim is absent.
+        mandate_reference: dict[str, str] | None = None
+        if approved_override and resumed_approval_id is not None:
+            ratified_row = conn.execute(
+                "SELECT mandate_core_digest FROM approvals WHERE id=?", (resumed_approval_id,)
+            ).fetchone()
+            if ratified_row is not None and ratified_row["mandate_core_digest"] is not None:
+                mandate_reference = mandate.reference(
+                    str(ratified_row["mandate_core_digest"]),
+                    ratified_approval_id=resumed_approval_id,
+                )
         mandate_resolver = getattr(config, "mandate_resolver", None)
         if (
             policy.requires_external_authorization
@@ -862,6 +875,10 @@ def _decide_and_reserve(
                 mandate_verdict.value,
                 "pass" if mandate_verdict is mandate.MandateVerdict.PERMIT else "fail",
             )
+            if mandate_verdict is mandate.MandateVerdict.PERMIT:
+                mandate_reference = mandate.reference(
+                    mandate.core_digest(request.request_id, request.action_type, request.params)
+                )
             if mandate_verdict is mandate.MandateVerdict.DENY:
                 decision = _decision(
                     decision=Decision.DENIED,
@@ -1825,6 +1842,7 @@ def _decide_and_reserve(
             policy_version=None,
             now=now,
             packet_digest=resumed_packet_digest,
+            mandate_reference=mandate_reference,
         )
 
     return PermittedIntent(

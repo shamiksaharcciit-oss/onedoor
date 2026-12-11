@@ -207,8 +207,5 @@ token to return; this is 0.10's own change to it, not -00's.)
 
 ## 4. Open gaps, and where they are tracked
 
-- **The mandate reference, issuer side.** The recipient side of a referenced
-  mandate (step 11) is implemented; nothing on the issuer side yet populates
-  a permit's `mandate` claim from onedoor's own mandate-layer deferral. See
-  [`docs/design/bound-permit-next.md`](docs/design/bound-permit-next.md),
-  under "The mandate reference".
+None open. The two this section listed before 0.15 -- V17 (status-checked
+currentness) and the mandate reference's issuer side -- are implemented.
