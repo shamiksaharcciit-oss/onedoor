@@ -13,7 +13,9 @@ for it. So the in-store match is `self_consistent` — named, real, and not veri
 
 from __future__ import annotations
 
+import ast
 import importlib.util
+import re
 import subprocess
 import sys
 from decimal import Decimal
@@ -31,6 +33,16 @@ from onedoor.store.db import tx
 from tests.conftest import FROZEN_NOW, make_request
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+SIGNING_PATH = "onedoor/guardrail/signing.py"
+OLDEST_SIGNING_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "signing_oldest.py.txt"
+"""A copy of the OLDEST revision of `onedoor/guardrail/signing.py` (the commit that
+first introduced it, found from git history by `_oldest_signing_revision`), with
+internal ids removed from its docstrings and bare string statements only.
+`test_the_fixture_is_the_oldest_signing_py_with_only_docstrings_changed` holds it to
+that revision's code; no commit id is written here."""
+INTERNAL_ID = re.compile(
+    r"\bND-\d+\b|\bR\d{3}\b|\bR-20\d\d-\d\d-\d\d\w*|\bX-\d+\b|\bWO-[A-Z]*\d+\b"
+)
 
 
 def _keyfile(tmp_path: Path, name: str = "signing") -> Path:
@@ -357,17 +369,12 @@ def _oldest_signing_revision() -> str:
     return revisions[-1]
 
 
-def _load_era_signing_module(write_dir: Path, rev: str) -> object:
-    """`onedoor/guardrail/signing.py` as it stood at `rev`, loaded as its own
-    isolated module and run for real -- same technique as
-    `tests/studio/test_schema_4_downgrade_refusal.py`'s `_load_main_store_module`."""
-    source = subprocess.run(
-        ["git", "show", f"{rev}:onedoor/guardrail/signing.py"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
+def _load_era_signing_module(write_dir: Path) -> object:
+    """The oldest `onedoor/guardrail/signing.py`, from `OLDEST_SIGNING_FIXTURE`, loaded
+    as its own isolated module and run for real -- same technique as
+    `tests/studio/test_schema_4_downgrade_refusal.py`. Read from the fixture, not
+    from git, so a shallow clone (CI's) runs the same oldest code as a full one."""
+    source = OLDEST_SIGNING_FIXTURE.read_text(encoding="utf-8")
     assert "def key_id_for(public_bytes: bytes) -> str:" in source
 
     module_name = "onedoor_guardrail_signing_oldest_rev_for_backcompat_test"
@@ -399,14 +406,14 @@ def test_a_key_registered_the_way_the_oldest_signing_era_release_derived_it_stil
     release, the first to ship `verify_decision`'s `trusted_key_id` check) is the
     oldest of only a handful this file's own history has ever had -- the rest
     are a SQL-placeholder-dialect change to `register_public_key`'s own `INSERT`
-    (not to `key_id_for`) and a citation-wording change to docstrings only, found
-    the same way `_oldest_signing_revision` finds the one this test actually
-    loads. Every signing-era release since shipped either that original
+    (not to `key_id_for`) and a citation-wording change to docstrings only. This
+    test loads that oldest revision from `OLDEST_SIGNING_FIXTURE`, held to it by
+    `test_the_fixture_is_the_oldest_signing_py_with_only_docstrings_changed`. Every signing-era release since shipped either that original
     `key_id_for`/`sign`/`verify_signature` or a docstring-only descendant of it --
     so the oldest one, loaded here and RUN, not merely read, stands in for all of
     them.
     """
-    era = _load_era_signing_module(tmp_path, _oldest_signing_revision())
+    era = _load_era_signing_module(tmp_path)
     try:
         _policy(conn)
         with tx(conn):
@@ -621,3 +628,81 @@ def test_the_signature_survives_a_cap_denial_row(
     assert row["reason_code"] == "budget_exhausted"
     assert row["sig"] is not None
     assert verify_decision(conn, row).by_name("signature").status is Status.SELF_CONSISTENT
+
+
+# --- The oldest signing.py fixture ---------------------------------------------------
+
+
+def _code_only(source: str) -> str:
+    """`ast.dump` with exactly these removed: module, class and function docstrings,
+    and bare string expression statements (an `ast.Expr` whose value is an
+    `ast.Constant` holding a `str`). Nothing else -- assignments, arguments,
+    defaults, f-strings and bytes all stay."""
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        body = getattr(node, "body", None)
+        if isinstance(body, list):
+            kept = [
+                statement
+                for statement in body
+                if not (
+                    isinstance(statement, ast.Expr)
+                    and isinstance(statement.value, ast.Constant)
+                    and isinstance(statement.value.value, str)
+                )
+            ]
+            node.body = kept or [ast.Pass()]  # type: ignore[attr-defined]
+    return ast.dump(tree)
+
+
+def _oldest_signing_source_or_skip() -> str:
+    """The oldest revision of `onedoor/guardrail/signing.py`, read from git history;
+    skips, naming why, where there is no full history (an sdist, a shallow clone)."""
+    shallow = subprocess.run(
+        ["git", "rev-parse", "--is-shallow-repository"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if shallow.returncode != 0:
+        pytest.skip("no git history here (not a git checkout) to find the oldest signing.py")
+    if shallow.stdout.strip() == "true":
+        pytest.skip("a shallow clone: its history does not reach the oldest signing.py")
+    rev = _oldest_signing_revision()
+    return subprocess.run(
+        ["git", "show", f"{rev}:{SIGNING_PATH}"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        check=True,
+    ).stdout.decode("utf-8")
+
+
+def test_the_fixture_is_the_oldest_signing_py_with_only_docstrings_changed() -> None:
+    """Source: `onedoor/guardrail/signing.py` at its oldest revision, found from git
+    history at run time (`_oldest_signing_revision`). The fixture's code must equal
+    that revision's once docstrings and bare string statements are removed from both:
+    only those were edited, to remove internal ids."""
+    oldest = _oldest_signing_source_or_skip()
+    fixture = OLDEST_SIGNING_FIXTURE.read_text(encoding="utf-8")
+    assert _code_only(fixture) == _code_only(oldest)
+    assert INTERNAL_ID.search(oldest), "the pattern must catch the ids the original carried"
+
+
+def test_no_internal_id_appears_anywhere_in_the_fixture() -> None:
+    text = OLDEST_SIGNING_FIXTURE.read_text(encoding="utf-8")
+    assert INTERNAL_ID.findall(text) == []
+
+
+def test_the_shipped_text_check_finds_nothing_in_the_fixture() -> None:
+    from scripts.check_shipped_text import scan_text  # noqa: PLC0415
+
+    text = OLDEST_SIGNING_FIXTURE.read_text(encoding="utf-8")
+    assert scan_text(text, path="tests/guardrail/fixtures/signing_oldest.py.txt") == []
+
+
+def test_an_edited_string_in_an_assignment_breaks_identity() -> None:
+    """The negative case: `_code_only` must not erase a string that is code."""
+    fixture = OLDEST_SIGNING_FIXTURE.read_text(encoding="utf-8")
+    assert fixture.count('ALGORITHM = "ed25519"') == 1
+    edited = fixture.replace('ALGORITHM = "ed25519"', 'ALGORITHM = "ed25519-edited"')
+    assert _code_only(edited) != _code_only(fixture)
