@@ -201,6 +201,31 @@ COUNTS: dict[str, str] = {}
 name -- printed beside that gate in `--all`'s summary."""
 
 
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def untracked_shipped_files(listing: list[str] | None = None) -> list[str]:
+    """Untracked, not-ignored files in a path that ships (the shipped-text
+    classifier's own `ships()`), sorted. `listing` is for tests; by default it is
+    `git ls-files --others --exclude-standard`. Such a file is in the working tree
+    the tests stage reads but not in the staged tree the packaging stage builds,
+    so a gate run with one present fails late, in the packaging stage, for a
+    reason that has nothing to do with the change -- the gate refuses up front
+    instead."""
+    if listing is None:
+        listing = subprocess.run(
+            ["git", "ls-files", "--others", "--exclude-standard"],
+            cwd=_REPO_ROOT,
+            capture_output=True,
+            text=True,
+            shell=False,
+            check=True,
+        ).stdout.splitlines()
+    from scripts.check_shipped_text import ships  # noqa: PLC0415
+
+    return sorted(path for path in listing if path and ships(path))
+
+
 def _environment(gate: Gate) -> list[tuple[str, str]]:
     """What world this ran in. R048's law needs stating, not assuming."""
     try:
@@ -279,6 +304,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.all and args.gate is None:
         parser.error("name a gate, or pass --all")
+
+    stray = untracked_shipped_files()
+    if stray:
+        print("GATE REFUSED: untracked file(s) in a shipped path -- stage or remove them first:")
+        for path in stray:
+            print(f"  {path}")
+        print("The tests stage would read them; the packaging stage builds the staged tree.")
+        return 1
 
     lock_path_str = os.environ.get(HEAVY_RUN_LOCK_ENV)
     lock = _HeavyRunLock(Path(lock_path_str), run=" ".join(sys.argv)) if lock_path_str else None
