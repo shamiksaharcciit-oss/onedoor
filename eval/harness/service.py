@@ -49,6 +49,40 @@ def _startup_timeout_seconds() -> float:
     return float(raw) if raw else DEFAULT_STARTUP_TIMEOUT_SECONDS
 
 
+SERVICE_THREAD_NAME = "onedoor-eval-service"
+STOP_TIMEOUT_SECONDS = 5.0
+"""How long stopping the service waits for its thread before failing loudly."""
+
+_ENV_KEYS = (
+    "ONEDOOR_DECIDE_KEYS",
+    "ONEDOOR_ADMIN_KEYS",
+    "ONEDOOR_APPROVAL_TTL",
+    "ONEDOOR_ISSUER",
+)
+"""Every environment variable `start()` sets or removes. Each is saved before and
+restored after -- on close and on any failure -- so a test that starts the service
+leaves the process environment exactly as it found it."""
+
+
+def _restore_env(saved: dict[str, str | None]) -> None:
+    for key, value in saved.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+
+
+def _stop(server: uvicorn.Server, thread: threading.Thread) -> None:
+    """Ask the server to exit and wait for its thread; a thread still running after
+    the wait is an error, never a silent leftover holding a port and a database."""
+    server.should_exit = True
+    thread.join(timeout=STOP_TIMEOUT_SECONDS)
+    if thread.is_alive():
+        raise RuntimeError(
+            f"the eval service thread did not stop within {STOP_TIMEOUT_SECONDS:.1f}s"
+        )
+
+
 def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
@@ -78,10 +112,11 @@ class RunningService:
         r.raise_for_status()
 
     def close(self) -> None:
-        self.decide.close()
-        self.admin.close()
-        self._server.should_exit = True
-        self._thread.join(timeout=5)
+        try:
+            self.decide.close()
+            self.admin.close()
+        finally:
+            _stop(self._server, self._thread)
 
 
 @contextlib.contextmanager
@@ -98,22 +133,49 @@ def start(
     policy_loader.load_file(conn, EVAL_EXTRA)
     conn.close()
 
-    os.environ["ONEDOOR_DECIDE_KEYS"] = DECIDE_KEY
-    os.environ["ONEDOOR_ADMIN_KEYS"] = ADMIN_KEY
-    if approval_ttl_seconds is not None:
-        os.environ["ONEDOOR_APPROVAL_TTL"] = str(approval_ttl_seconds)
-    elif "ONEDOOR_APPROVAL_TTL" in os.environ:
-        del os.environ["ONEDOOR_APPROVAL_TTL"]
-    if issuer is not None:
-        os.environ["ONEDOOR_ISSUER"] = issuer
-    elif "ONEDOOR_ISSUER" in os.environ:
-        del os.environ["ONEDOOR_ISSUER"]
-    port = _free_port()
-    app = create_app(db_path=db_path, policies=str(PAYMENTS_PACK))
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
-    server = uvicorn.Server(config)
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
+    saved_env = {key: os.environ.get(key) for key in _ENV_KEYS}
+    server: uvicorn.Server | None = None
+    thread: threading.Thread | None = None
+    svc: RunningService | None = None
+    try:
+        os.environ["ONEDOOR_DECIDE_KEYS"] = DECIDE_KEY
+        os.environ["ONEDOOR_ADMIN_KEYS"] = ADMIN_KEY
+        if approval_ttl_seconds is not None:
+            os.environ["ONEDOOR_APPROVAL_TTL"] = str(approval_ttl_seconds)
+        else:
+            os.environ.pop("ONEDOOR_APPROVAL_TTL", None)
+        if issuer is not None:
+            os.environ["ONEDOOR_ISSUER"] = issuer
+        else:
+            os.environ.pop("ONEDOOR_ISSUER", None)
+        port = _free_port()
+        app = create_app(db_path=db_path, policies=str(PAYMENTS_PACK))
+        config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
+        server = uvicorn.Server(config)
+        thread = threading.Thread(target=server.run, daemon=True, name=SERVICE_THREAD_NAME)
+        thread.start()
+        svc = _wait_until_up(server, thread, port, db_path, startup_timeout_seconds)
+        yield svc
+    finally:
+        try:
+            if svc is not None:
+                svc.close()
+            elif server is not None and thread is not None:
+                _stop(server, thread)
+        finally:
+            _restore_env(saved_env)
+
+
+def _wait_until_up(
+    server: uvicorn.Server,
+    thread: threading.Thread,
+    port: int,
+    db_path: str,
+    startup_timeout_seconds: float | None,
+) -> RunningService:
+    """Poll `/v1/health` until the service answers, then build its clients. Raises
+    on timeout; `start()`'s own `finally` stops the thread and restores the
+    environment either way."""
     timeout = (
         startup_timeout_seconds
         if startup_timeout_seconds is not None
@@ -148,8 +210,12 @@ def start(
             time.sleep(0.05)
 
     decide = DecideKeyClient.connect(base_url, DECIDE_KEY)
-    admin = httpx.Client(base_url=base_url, headers={"Authorization": f"Bearer {ADMIN_KEY}"})
-    svc = RunningService(
+    try:
+        admin = httpx.Client(base_url=base_url, headers={"Authorization": f"Bearer {ADMIN_KEY}"})
+    except BaseException:
+        decide.close()
+        raise
+    return RunningService(
         base_url=base_url,
         db_path=db_path,
         decide=decide,
@@ -157,7 +223,3 @@ def start(
         _server=server,
         _thread=thread,
     )
-    try:
-        yield svc
-    finally:
-        svc.close()
