@@ -56,6 +56,12 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
+# Byte-identical means across builds on the SAME operating system: the building OS is
+# written into every wheel member's zip header (`create_system`, file-mode bits) and
+# METADATA's line endings, and RECORD carries METADATA's hash, so the same commit built
+# on another OS has different bytes. onedoor's releases are built on Windows.
+# tests/test_build_pins.py::test_byte_identical_holds_only_on_the_same_operating_system
+# names the limit.
 REQUIRED_VERSIONS: dict[str, str] = {
     "setuptools": "84.2.1",
     "wheel": "0.48.0",

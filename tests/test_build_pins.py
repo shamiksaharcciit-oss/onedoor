@@ -9,10 +9,12 @@ the two must agree.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
 import tomllib
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,3 +76,38 @@ def test_the_staged_tree_builds_metadata_with_the_licence_expression(tmp_path: P
     dist_info = done.stdout.strip().splitlines()[-1]
     metadata = (out / dist_info / "METADATA").read_text(encoding="utf-8")
     assert "License-Expression: Apache-2.0" in metadata
+
+
+def test_byte_identical_holds_only_on_the_same_operating_system(tmp_path: Path) -> None:
+    """The limit, named so "byte-identical" is never read as cross-platform: the
+    recipe reproduces a wheel byte for byte across builds on the SAME operating
+    system. The building OS is written into every member's zip header (the
+    `create_system` field and the file-mode bits) and into METADATA's line endings
+    (CRLF on Windows), and RECORD carries METADATA's hash. A build of the same
+    commit on another OS therefore has different bytes, with the same file
+    contents otherwise. onedoor's releases are built on Windows."""
+    sys.path.insert(0, str(ROOT))
+    from scripts.packaging_parity_gate import export_staged_tree  # noqa: PLC0415
+
+    source = tmp_path / "src"
+    source.mkdir()
+    export_staged_tree(source)
+    out = tmp_path / "wheel"
+    out.mkdir()
+    script = (
+        "import sys; from setuptools import build_meta; print(build_meta.build_wheel(sys.argv[1]))"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", script, str(out)],
+        cwd=source,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    wheel = out / done.stdout.strip().splitlines()[-1]
+    on_windows = os.name == "nt"
+    with zipfile.ZipFile(wheel) as whl:
+        systems = {info.create_system for info in whl.infolist()}
+        assert systems == {0 if on_windows else 3}, systems
+        metadata = next(n for n in whl.namelist() if n.endswith(".dist-info/METADATA"))
+        assert (b"\r\n" in whl.read(metadata)) is on_windows
