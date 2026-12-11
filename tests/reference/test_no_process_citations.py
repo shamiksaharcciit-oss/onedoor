@@ -63,7 +63,16 @@ def _git(*args: str) -> subprocess.CompletedProcess[str]:
 
 def test_every_pattern_finds_the_old_wording_in_history() -> None:
     """Each pattern must match some earlier revision of these files: a pattern that
-    never matched anything proves nothing about the files it passes."""
+    never matched anything proves nothing about the files it passes.
+
+    Skips, naming why, where there is no full history: an sdist (not a git checkout)
+    or a shallow clone such as CI's depth-1 checkout, whose only revision of these
+    files is the current one."""
+    shallow = _git("rev-parse", "--is-shallow-repository")
+    if shallow.returncode != 0:
+        pytest.skip(f"no git history here (not a git checkout): {shallow.stderr.strip()}")
+    if shallow.stdout.strip() == "true":
+        pytest.skip("a shallow clone: its history does not reach the old wording")
     old_texts: list[str] = []
     for rel in FILES:
         revs = _git("log", "--format=%H", "--", rel)
