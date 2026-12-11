@@ -71,6 +71,8 @@ def _config(
     issuer_priv: Ed25519PrivateKey,
     verdict: mandate.MandateVerdict,
     authority_pub: bytes,
+    *,
+    claim: bool = True,
 ) -> EngineConfig:
     return dataclasses.replace(
         base,
@@ -79,6 +81,7 @@ def _config(
         permit_issuer_private_key=issuer_priv,
         mandate_resolver=lambda request: verdict,
         mandate_authority_public_key=authority_pub,
+        permit_mandate_claim=claim,
     )
 
 
@@ -101,9 +104,14 @@ def _verify(
     presenter_pub: bytes,
     jkt: str,
     seen: list[reader.OnedoorMandateReference],
+    with_evaluator: bool = True,
+    optional_action_types: frozenset[str] = frozenset(),
 ) -> str:
     """The standalone recipient check, with an evaluator built on the reader:
-    it records what the reference says and permits it, echoing its digest."""
+    it records what the reference says and permits it, echoing its digest.
+    `with_evaluator=False` is a recipient with no mandate evaluator configured --
+    exactly how a 0.14 recipient runs, since `recipient.py` is unchanged since
+    0.14.0."""
 
     def evaluator(ref: dict[str, object]) -> MandateEvaluation:
         read = reader.read(ref)
@@ -158,7 +166,8 @@ def _verify(
         consume_store=InMemoryConsumeStore(),
         now=FROZEN_NOW.replace(tzinfo=UTC),
         local_policy=lambda claims: True,
-        mandate_evaluator=evaluator,
+        mandate_evaluator=evaluator if with_evaluator else None,
+        mandate_optional_action_types=optional_action_types,
     )
     return f"{result.status.value} {result.detail or ''}".strip()
 
@@ -344,3 +353,62 @@ def test_the_reader_and_the_issuer_agree_on_type_and_prefix() -> None:
     built = mandate.reference("d", ratified_approval_id=5)
     assert built["id"].startswith(mandate.RATIFIED_ID_PREFIX)
     assert reader.RATIFIED_ID.fullmatch(built["id"]) is not None
+
+
+# --- the issuer setting, off by default in 0.15 -----------------------------------------
+
+
+def test_the_mandate_claim_is_off_by_default(config: EngineConfig) -> None:
+    declared = next(f for f in dataclasses.fields(EngineConfig) if f.name == "permit_mandate_claim")
+    assert declared.default is False
+    assert config.permit_mandate_claim is False
+
+
+def test_setting_off_a_consulted_permit_has_no_claim_and_a_0_14_recipient_verifies_it(
+    conn: Connection, config: EngineConfig
+) -> None:
+    _policy(conn, consults_mandate=True)
+    issuer_priv, issuer_pub = _keypair()
+    presenter_priv, presenter_pub = _keypair()
+    _, authority_pub = _keypair()
+    jkt = jwk.thumbprint(presenter_pub)
+    cfg = _config(config, issuer_priv, mandate.MandateVerdict.PERMIT, authority_pub, claim=False)
+    result = decide_and_reserve(_request(jkt), conn=conn, config=cfg, now=FROZEN_NOW)
+    assert isinstance(result, PermittedIntent) and result.bound_permit is not None
+    assert "mandate" not in _claims(result.bound_permit), "off means issued exactly as 0.14 issues"
+    outcome = _verify(
+        result.bound_permit,
+        issuer_pub=issuer_pub,
+        presenter_priv=presenter_priv,
+        presenter_pub=presenter_pub,
+        jkt=jkt,
+        seen=[],
+        with_evaluator=False,
+    )
+    assert outcome.startswith("verified"), outcome
+
+
+def test_setting_on_a_recipient_with_no_evaluator_refuses_unless_listed_optional(
+    conn: Connection, config: EngineConfig
+) -> None:
+    _policy(conn, consults_mandate=True)
+    issuer_priv, issuer_pub = _keypair()
+    presenter_priv, presenter_pub = _keypair()
+    _, authority_pub = _keypair()
+    jkt = jwk.thumbprint(presenter_pub)
+    cfg = _config(config, issuer_priv, mandate.MandateVerdict.PERMIT, authority_pub, claim=True)
+    result = decide_and_reserve(_request(jkt), conn=conn, config=cfg, now=FROZEN_NOW)
+    assert isinstance(result, PermittedIntent) and result.bound_permit is not None
+    kwargs = dict(
+        issuer_pub=issuer_pub,
+        presenter_priv=presenter_priv,
+        presenter_pub=presenter_pub,
+        jkt=jkt,
+        seen=[],
+        with_evaluator=False,
+    )
+    refused = _verify(result.bound_permit, **kwargs)  # type: ignore[arg-type]
+    assert refused.startswith("refused"), refused
+    assert "no mandate evaluator configured" in refused
+    listed = _verify(result.bound_permit, **kwargs, optional_action_types=frozenset({ACTION}))  # type: ignore[arg-type]
+    assert listed.startswith("verified"), listed

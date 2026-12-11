@@ -208,4 +208,6 @@ token to return; this is 0.10's own change to it, not -00's.)
 ## 4. Open gaps, and where they are tracked
 
 None open. The two this section listed before 0.15 -- V17 (status-checked
-currentness) and the mandate reference's issuer side -- are implemented.
+currentness) and the mandate reference's issuer side -- are implemented. The
+issuer side is behind `EngineConfig.permit_mandate_claim`, off by default in
+0.15: a 0.14 recipient refuses a permit that carries the claim.

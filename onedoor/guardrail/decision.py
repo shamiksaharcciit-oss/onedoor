@@ -1842,7 +1842,9 @@ def _decide_and_reserve(
             policy_version=None,
             now=now,
             packet_digest=resumed_packet_digest,
-            mandate_reference=mandate_reference,
+            mandate_reference=(
+                mandate_reference if getattr(config, "permit_mandate_claim", False) else None
+            ),
         )
 
     return PermittedIntent(

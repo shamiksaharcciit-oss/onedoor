@@ -73,6 +73,12 @@ class EngineConfig:
     permit_issuer: str | None = None
     permit_issuer_key_id: str | None = None
     permit_issuer_private_key: Any = None
+    # The bound permit's `mandate` claim (0.15): off by default, so permits are
+    # issued exactly as 0.14 issues them. A 0.14 recipient -- and a 0.15 one with
+    # no mandate evaluator -- refuses a permit that carries the claim (step 11,
+    # `mandate-unavailable`), so a deployment turns this on only once every
+    # recipient can read it. The claim becomes the default in 0.16.
+    permit_mandate_claim: bool = False
     # A reference to onedoor's own decision, joinable and checkable against an
     # export (ruling on joining a onedoor decision to a onetrace run). None (the
     # default) means no decide response ever carries a decision_ref -- this is a
