@@ -64,12 +64,11 @@ from the real call, refuse a mismatch
 at the executor, and a red-team test suite demonstrating a lying
 description still gets stopped. No design note yet.
 
-## Next after 0.15: cloud-hosted deployment (Azure, AWS)
+## Later, not scheduled: cloud-hosted deployment (Azure, AWS)
 
-The planned headline for the release after 0.15 — no design note yet; it
-follows 0.15's own. Recorded here, not as a dated feature, because what
-it actually needs does not change between now and whenever that design
-note is written.
+Not planned for any release yet, and no design note. Recorded here, not as
+a dated feature, because what it actually needs does not change between
+now and whenever that design note is written.
 
 **Known prerequisites**, none built yet:
 
@@ -108,7 +107,7 @@ deployment cannot use as-is — a session minted on one replica would not
 be visible to another behind a load balancer, short of sticky routing. Not
 a closed door (nothing about the design *requires* in-memory storage; the
 `SessionStore` interface itself does not leak that choice to its
-callers), but a known, named gap the 0.16 design note needs to plan for
+callers), but a known, named gap its design note will need to plan for
 explicitly: either a shared session backing (the same Postgres option
 already needed for other reasons) or a stated single-instance limitation
 for the signed-in UX specifically, distinct from the decision service's
