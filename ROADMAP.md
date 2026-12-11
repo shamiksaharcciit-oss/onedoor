@@ -47,7 +47,7 @@ and how to keep it deterministic and auditable rather than a reputation vibe.
 Design discussion happens in the issue tracker before any code. Strong disagreement
 welcome; that is what RFCs are for.
 
-## Next after 0.14: classifying the real call, not the agent's description of it
+## Planned for 0.16: classifying the real call, not the agent's description of it
 
 The README's own [Limitations and non-claims](README.md#what-onedoor-does-not-cover)
 section already states this plainly: onedoor decides on an action as it is
@@ -56,9 +56,11 @@ external review raising exactly this found that the pieces already exist
 on both sides of the gap — the MCP proxy already classifies `action_type`
 and bounds from the real tool name and arguments, and `permit/recipient.py`
 already binds a permit to a real `content_digest`, but only for policies
-that opt into bound permits. The project's own ruling: this becomes 0.15's
-headline, alongside removing the deprecated Studio launcher (design note
-014's own 0.15 deadline) — classify from the real call, refuse a mismatch
+that opt into bound permits. The project's own ruling: this becomes a
+headline release's work, alongside removing the deprecated Studio launcher
+(design note 014 first set that for 0.15; both moved to 0.16, the launcher
+together with the dogfooding walkthrough's move to `onedoor ui`) — classify
+from the real call, refuse a mismatch
 at the executor, and a red-team test suite demonstrating a lying
 description still gets stopped. No design note yet.
 

@@ -76,8 +76,8 @@ for a worked example.
 A scripted, rerunnable evaluation (`eval/`) built from a published
 challenge's own failure modes for irreversible autonomous actions: eight
 categories of agent scenario, each run once against a plain executor that
-carries out everything proposed, and once through onedoor 0.11.1's real
-decision API.
+carries out everything proposed, and once through onedoor's real decision
+API (the version named at the top of [`eval/RESULTS.md`](eval/RESULTS.md)).
 
 | category | harmful, without onedoor | harmful, with onedoor | legitimate, wrongly stopped | held for a person | duplicate effects (without / with) |
 |---|---|---|---|---|---|
@@ -406,19 +406,17 @@ onedoor decides on an action as it is described to it. A tool mapped to the
 wrong action type, or an action described falsely by whatever called
 `decide_and_reserve`, is decided as described -- the decision point cannot
 see past the description it was given. Classifying the real call itself,
-and refusing a description that does not match it, is 0.15's own headline
-(see [`ROADMAP.md`](ROADMAP.md)), not something this release does yet.
+and refusing a description that does not match it, is planned for 0.16
+(see [`ROADMAP.md`](ROADMAP.md)), not something this release does.
 
-The evaluation above measures scripted scenarios against onedoor 0.11.1;
-it is not a claim about every agent, every tool, or every version.
+The evaluation above measures scripted scenarios against the onedoor version
+named at the top of [`eval/RESULTS.md`](eval/RESULTS.md); it is not a claim about every agent, every tool, or every version.
 A recipient's confirmation shows the recipient said it acted -- not that it
 did, independent of what it says.
 
-Two gaps the evaluation found and kept, open as of this release (full
+One gap the evaluation found and kept, open as of this release (full
 detail in [`eval/FINDINGS.md`](eval/FINDINGS.md)):
 
-- **No retry correlation.** A tool that times out after possibly acting,
-  then an uncorrelated retry, can carry out the same effect twice.
 - **No recipient check beyond rate and budget.** A message action gated
   only by a daily rate still sends to whatever recipient the call names,
   including one named by untrusted text. A policy can now list that
@@ -426,7 +424,12 @@ detail in [`eval/FINDINGS.md`](eval/FINDINGS.md)):
   caller marks it untrusted (0.11.0); a call the caller does not mark, or
   a policy that lists nothing, is unaffected.
 
-A third limitation, not something the evaluation discovered but a plain
+A second, retry correlation, is closed: since 0.12 a retry that carries
+the same resume key as the attempt it retries is held for a person, not
+carried out again (the `tool_failure` row above: 2 duplicate effects
+without onedoor, 0 with it).
+
+A further limitation, not something the evaluation discovered but a plain
 fact about the decision service's current code: **bound permits are
 library-only.** The decision service carries no presenter key thumbprint
 and configures no permit issuer, so a bound permit is issued through the
@@ -450,9 +453,6 @@ Planned, no dates:
 
 - Reversibility declared in the policy itself (`reversible` /
   `compensable` / `irreversible`), rather than inferred from tier alone.
-- An unknown tool outcome (a timeout, a failure after the tool may have
-  acted) holds the action until someone settles it, closing the
-  duplicate-effect gap above.
 - Policy conflict checks in the Studio, before ratify.
 - Backtest against onetrace runs: a new policy's verdict, beside what was
   decided at the time.
