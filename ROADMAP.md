@@ -52,7 +52,7 @@ welcome; that is what RFCs are for.
 The README's own [Limitations and non-claims](README.md#what-onedoor-does-not-cover)
 section already states this plainly: onedoor decides on an action as it is
 described to it, not as it actually is. A read-only investigation into an
-external review raising exactly this found that the pieces already exist
+earlier review raising exactly this found that the pieces already exist
 on both sides of the gap — the MCP proxy already classifies `action_type`
 and bounds from the real tool name and arguments, and `permit/recipient.py`
 already binds a permit to a real `content_digest`, but only for policies

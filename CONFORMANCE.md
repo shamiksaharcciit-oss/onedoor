@@ -135,8 +135,8 @@ Each row's `row_hash` covers the previous row's hash, held in that row's own
 `prev_hash` (the audit chain's own signing and hash design); the preimage --
 the exact bytes `row_hash` is computed over -- is normatively defined in
 [`docs/row-preimage.md`](docs/row-preimage.md),
-with a second, independent implementation in
-`tests/guardrail/test_row_preimage.py` built from that text rather than from
+with a second implementation in this repository,
+`tests/guardrail/test_row_preimage.py`, built from that text rather than from
 the code it checks.
 
 Versioned, never silently: `onedoor/row-preimage/1` through `/7`, each
