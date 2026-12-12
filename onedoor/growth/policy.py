@@ -40,7 +40,14 @@ EXAM_INSTRUMENT = "exam_pass_rate"
 INSTALL_INSTRUMENT = "operator.install"
 INSTALL_WRITERS = ("operator",)
 _ALWAYS_CONFIRM = ("R-install", "R-promote")
-_WORKFLOW_KEYS = ("oneloop_policy", "tools_are_privileges", "instruments", "rules")
+_WORKFLOW_KEYS = (
+    "oneloop_policy",
+    "tools_are_privileges",
+    "instruments",
+    "rules",
+    "requesters",
+    "capabilities",
+)
 _RULE_FIELDS = ("version", "production", "composition_check", "tier")
 
 
@@ -68,6 +75,13 @@ class WorkflowGrowth:
     replay_inputs: dict[str, Any]
     instruments: dict[str, tuple[str, ...]]
     rules: dict[str, RuleSpec]
+    requesters: tuple[str, ...]
+    """The principal names allowed to ask for growth in this workflow (a named decide key's
+    name). The event's `requester` is the name, never a key or its fingerprint."""
+    capabilities: dict[str, str]
+    """action type -> the capability it needs: what a grown node's privilege is checked
+    against when it asks onedoor to decide an action. An unmapped action type, from a
+    grown node, is refused."""
     oneloop_text: str
     """The oneLoop policy file's text, exactly as read: what the derivation came from."""
 
@@ -85,6 +99,8 @@ class WorkflowGrowth:
             "tools_are_privileges": self.tools_are_privileges,
             "replay_inputs": self.replay_inputs,
             "instruments": {k: list(v) for k, v in sorted(self.instruments.items())},
+            "requesters": list(self.requesters),
+            "capabilities": dict(sorted(self.capabilities.items())),
             "rules": {
                 k: {
                     "version": r.version,
@@ -215,8 +231,40 @@ def _build(workflow: str, raw: dict[str, Any], text: str) -> WorkflowGrowth:
         replay_inputs=oneloop_policy.replay_inputs(policy, tools_are_privileges=flag),
         instruments=_load_instruments(f"{workflow}.instruments", raw["instruments"], policy),
         rules=_load_rules(f"{workflow}.rules", raw["rules"], policy),
+        requesters=_load_requesters(f"{workflow}.requesters", raw["requesters"]),
+        capabilities=_load_capabilities(f"{workflow}.capabilities", raw["capabilities"], policy),
         oneloop_text=text,
     )
+
+
+def _load_requesters(key: str, raw: Any) -> tuple[str, ...]:
+    from onedoor.service.key_store import KeyStoreError, validate_principal
+
+    if not isinstance(raw, list) or not raw:
+        raise GrowthPolicyError(key, "must be a non-empty list of principal names")
+    for name in raw:
+        try:
+            validate_principal(name)
+        except KeyStoreError as bad:
+            raise GrowthPolicyError(key, str(bad)) from bad
+    if len(set(raw)) != len(raw):
+        raise GrowthPolicyError(key, "names a principal twice")
+    return tuple(raw)
+
+
+def _load_capabilities(key: str, raw: Any, policy: oneloop_policy.OneLoopPolicy) -> dict[str, str]:
+    if not isinstance(raw, dict):
+        raise GrowthPolicyError(key, "must be a mapping of action type to capability")
+    table: dict[str, str] = {}
+    for action_type, capability in raw.items():
+        if not _text(action_type) or not _text(capability):
+            raise GrowthPolicyError(key, "action types and capabilities must be non-empty strings")
+        if capability not in policy.root_privilege:
+            raise GrowthPolicyError(
+                f"{key}.{action_type}", f"{capability!r} is not in the root privilege"
+            )
+        table[action_type] = capability
+    return table
 
 
 def from_config(config: dict[str, Any]) -> WorkflowGrowth:
@@ -227,6 +275,8 @@ def from_config(config: dict[str, Any]) -> WorkflowGrowth:
         "tools_are_privileges": config["tools_are_privileges"],
         "instruments": config["instruments"],
         "rules": config["rules"],
+        "requesters": config["requesters"],
+        "capabilities": config["capabilities"],
     }
     built = _build(workflow, raw, config["oneloop_policy_text"])
     if built.config() != config:

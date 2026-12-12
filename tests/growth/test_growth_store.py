@@ -47,6 +47,8 @@ def _growth_section() -> dict[str, Any]:
                 }
                 for rule in ("R-install", "R-grow", "R-promote", "R-remove", "R-requalify")
             },
+            "requesters": ["ingest-govern"],
+            "capabilities": {"chunk.write": "write:chunks", "doc.read": "read"},
         }
     }
 
@@ -73,8 +75,6 @@ def _boot(folder: Path) -> sqlite3.Connection:
     db.init()
     conn = db.connect()
     policy_loader.load_file(conn, folder / "policies.yaml")
-    policy_loader.record_snapshot(conn)
-    conn.commit()
     return conn
 
 
@@ -104,12 +104,21 @@ def test_the_loader_stores_the_workflow_with_its_derived_inputs(deployment: Path
 
 
 def test_a_policy_set_without_growth_keeps_its_hash_shape(tmp_path: Path) -> None:
+    """No growth workflow, no `growth` member: the snapshot, and so the hash, of a policy set
+    without one is exactly what it was before the growth gate existed."""
     _write_policy(tmp_path, growth=False)
     conn = _boot(tmp_path)
-    snapshot = json.loads(
-        policy_loader.snapshot_for(conn, policy_loader.current_version(conn) or "") or "{}"
-    )
-    assert set(snapshot) == {"policies", "effects"}
+    assert set(json.loads(policy_loader._normalized_snapshot(conn))) == {"policies", "effects"}
+
+
+def test_a_boot_records_a_version_naming_the_growth_configuration(deployment: Path) -> None:
+    """The loader takes the snapshot itself after writing the growth rows: a boot alone,
+    with no later policy edit, puts the growth configuration in the version in force."""
+    conn = _boot(deployment)
+    version = policy_loader.current_version(conn)
+    assert version is not None
+    snapshot = json.loads(policy_loader.snapshot_for(conn, version) or "{}")
+    assert [w["workflow"] for w in snapshot["growth"]] == ["ingest"]
 
 
 def test_the_growth_section_and_the_oneloop_file_are_in_the_policy_version(
@@ -332,3 +341,64 @@ def test_the_cli_refuses_a_wrong_password_and_writes_nothing(
     assert growth_cli.main(args, read_password=lambda _prompt: "wrong") == 1
     conn = Database(db).connect()
     assert record.events(conn, "ingest") == []
+
+
+# --- all or nothing --------------------------------------------------------------------------
+
+
+def test_an_append_that_fails_part_way_keeps_nothing(
+    deployment: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The store's connections run in autocommit; the event, the graph and the spend must
+    still land together or not at all."""
+    conn = _boot(deployment)
+    _install(conn)
+    before_nodes = conn.execute("SELECT count(*) FROM growth_nodes").fetchone()[0]
+    fixture, _catalogue = admin.export(conn, "ingest")
+    workflow = admin.load_workflow(conn, "ingest")
+    inputs = record.Inputs.from_replay_inputs(workflow.replay_inputs)
+    state = record.replay(fixture["events"], inputs)
+    assert isinstance(state, checker.Replay)
+    position, chain = record.tip(conn, "ingest")
+    event = admin._event(
+        state=state,
+        chain=chain,
+        event_id=admin.event_id_for("ingest", position),
+        kind="quarantine",
+        rule_id="R-requalify",
+        rule=workflow.rules["R-requalify"],
+        ratifier="policy:onedoor:v",
+        policy_version="v",
+        payload={"node_id": fixture["events"][0]["payload"]["node_id"], "prior_status": "live"},
+    )
+
+    def broken(*_args: object, **_kw: object) -> None:
+        raise RuntimeError("the disk went away half way")
+
+    monkeypatch.setattr(record, "_write_state", broken)
+    with pytest.raises(RuntimeError):
+        record.append(conn, "ingest", event, inputs)
+    assert len(record.events(conn, "ingest")) == 6
+    assert conn.execute("SELECT count(*) FROM growth_nodes").fetchone()[0] == before_nodes
+
+
+def test_an_install_that_fails_part_way_writes_no_event(
+    deployment: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conn = _boot(deployment)
+    real_append = record.append
+    calls = {"n": 0}
+
+    def fails_fourth(*args: Any, **kw: Any) -> Any:
+        calls["n"] += 1
+        if calls["n"] == 4:
+            raise record.GrowthRecordError("an install event would not replay")
+        return real_append(*args, **kw)
+
+    monkeypatch.setattr(record, "append", fails_fourth)
+    with pytest.raises(record.GrowthRecordError):
+        _install(conn)
+    assert record.events(conn, "ingest") == []
+    assert conn.execute("SELECT count(*) FROM growth_nodes").fetchone()[0] == 0
+    log = [r["outcome"] for r in conn.execute("SELECT outcome FROM growth_admin_log")]
+    assert log == ["refused"]

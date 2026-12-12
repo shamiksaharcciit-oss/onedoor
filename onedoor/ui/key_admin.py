@@ -22,7 +22,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import UTC, datetime
 
-from onedoor.service.key_store import KeyStore, StoredKey
+from onedoor.service.key_store import KeyStore, KeyStoreError, StoredKey, validate_principal
 
 
 def _now_iso() -> str:
@@ -30,13 +30,37 @@ def _now_iso() -> str:
 
 
 def create_key(
-    *, audit_conn: sqlite3.Connection, key_store: KeyStore, role: str, label: str, actor: str
+    *,
+    audit_conn: sqlite3.Connection,
+    key_store: KeyStore,
+    role: str,
+    label: str,
+    actor: str,
+    principal: str | None = None,
 ) -> tuple[StoredKey, str]:
+    """`principal` (onedoor 0.15): a decide key's principal name, set once here. The audit
+    row names the admin (`actor`), the name, and the new key's fingerprint, never the key;
+    the key is generated first so its fingerprint can be audited before it exists."""
+    if principal is None:
+        # An unnamed key: exactly the path every key took before names existed.
+        audit_conn.execute(
+            "INSERT INTO account_audit (username, event, actor, created_at) VALUES (?, ?, ?, ?)",
+            (label, f"service key created ({role})", actor, _now_iso()),
+        )
+        return key_store.insert_new_key(role=role, label=label)
+    if role != "decide":
+        raise KeyStoreError("only a decide key carries a principal name")
+    validate_principal(principal)
+    raw_key = key_store.new_raw_key()
+    event = (
+        f"service key created ({role}), named {principal}, "
+        f"fingerprint {key_store.fingerprint(raw_key)}"
+    )
     audit_conn.execute(
         "INSERT INTO account_audit (username, event, actor, created_at) VALUES (?, ?, ?, ?)",
-        (label, f"service key created ({role})", actor, _now_iso()),
+        (label, event, actor, _now_iso()),
     )
-    return key_store.insert_new_key(role=role, label=label)
+    return key_store.insert_new_key(role=role, label=label, principal=principal, raw_key=raw_key)
 
 
 def rotate_key(

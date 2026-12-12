@@ -37,6 +37,20 @@ onedoor.growth install` writes a workflow's installed nodes once, after checking
 an admin account's password, and names that admin by pseudonym; `python -m onedoor.growth export` writes the record
 in replay-fixture shape.
 
+`POST /v1/growth/{workflow}/decide` decides a growth request and writes one
+event: onedoor fills in everything the checks judge, runs the format's checks in
+order, and answers `permitted`, `denied` with the check's code, `waiting` for a
+person, `waiting_for_console`, or `proposed`; a permit is reported only once the
+console's copy holds it. `GET /v1/growth/{workflow}/requests/{id}` reads a
+decision back. A growth request comes only from a decide key given a principal
+name, which is set once when the key is created, kept on rotation and never
+edited; the record names the requester by that name. A permitted spawn's node
+gets its own key, created when the permit is first reported and returned once;
+only its sha256 is kept. A grown node acts through `/v1/decide` under that key,
+and is refused, and audited, when its binding, its status in onedoor's own graph
+or its privilege does not allow the action: a quarantined node may only read, a
+reversed node may do nothing.
+
 ### Changed
 
 Earlier notes use 'audited by use' and 'independent checker/implementation' for

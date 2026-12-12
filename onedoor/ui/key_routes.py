@@ -100,13 +100,14 @@ def _keys_page_html(
             f"<td>{escape(stored.key_id)}</td>"
             f"<td>{escape(stored.role)}</td>"
             f"<td>{escape(stored.label)}</td>"
+            f"<td>{escape(stored.principal or '')}</td>"
             f"<td>{escape(stored.created_at)}</td>"
             f"<td>{status}</td>"
             f"<td>{actions}</td>"
             "</tr>"
         )
     table = (
-        "<table><tr><th>id</th><th>role</th><th>label</th><th>created</th>"
+        "<table><tr><th>id</th><th>role</th><th>label</th><th>name</th><th>created</th>"
         "<th>status</th><th>actions</th></tr>" + "".join(rows) + "</table>"
     )
     revealed = ""
@@ -121,6 +122,8 @@ def _keys_page_html(
         "<label>Role <select name='role'><option value='decide'>decide</option>"
         "<option value='admin'>admin</option></select></label>"
         "<label>Label <input name='label' autocomplete='off'></label>"
+        "<label>Name (decide keys only; optional; set once, never changed) "
+        "<input name='principal' autocomplete='off'></label>"
         "<label>Your password "
         "<input name='password' type='password' autocomplete='current-password'></label>"
         "<button type='submit'>Create key</button></form>"
@@ -214,6 +217,7 @@ def install_key_routes(
                 role=fields.get("role", ""),
                 label=fields.get("label", ""),
                 actor=session.username,
+                principal=fields.get("principal", "").strip() or None,
             )
         except KeyStoreError as exc:
             return HTMLResponse(

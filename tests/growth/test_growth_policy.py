@@ -39,6 +39,8 @@ def _section(*, grow_tier: str = "confirm") -> dict[str, Any]:
                 "R-remove": {**RULE, "tier": "auto"},
                 "R-requalify": {**RULE, "tier": "auto_capped"},
             },
+            "requesters": ["ingest-govern"],
+            "capabilities": {"chunk.write": "write:chunks", "doc.read": "read"},
         }
     }
 

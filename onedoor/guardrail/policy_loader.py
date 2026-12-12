@@ -321,6 +321,11 @@ def load_file(conn: sqlite3.Connection, path: str | Path) -> int:
             " updated_at=excluded.updated_at",
             (workflow.workflow, workflow.config_json(), to_iso(now_utc())),
         )
+    if growth_workflows:
+        # The growth rows were written after the policies' own upserts took their
+        # snapshots, so take one now: the version in force names this growth
+        # configuration, on every boot, not only after the next policy edit.
+        record_snapshot(conn)
     _verify_growth_records(conn)
     # 0.14.0: tier 0 (OBSERVE) now honours `dry_run`, which it never checked
     # before -- a policy in this file that is still rehearsing because it was

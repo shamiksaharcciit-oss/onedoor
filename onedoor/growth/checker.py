@@ -108,6 +108,10 @@ def _strings_only(value: Any) -> bool:
     return _text(value)
 
 
+strings_only = _strings_only
+"""Public name: what FORMAT.md allows an unlisted field to hold."""
+
+
 def _capabilities(value: list[str]) -> list[str]:
     """A capability list as the graph holds it: a set, written in code-point order."""
     return sorted(set(value))

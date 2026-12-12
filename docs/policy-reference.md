@@ -173,7 +173,18 @@ Measured coverage of this deterministic layer, and the residue it still cannot s
 `observe` · `effect_floor` · `malformed` · `expired` · `external_authorization` ·
 `present_bound` · `resume_request_mismatch` · `untrusted_input` · `unlisted_value` · `sequence_rule` ·
 `sequence_no_session` · `plan_ref` · `approval_expired` · `outcome_unknown_hold` ·
-`approver_declined`
+`approver_declined` · `growth_node_binding_mismatch` · `growth_node_blocked` ·
+`growth_node_quarantined` · `growth_node_reversed` · `growth_privilege_exceeded`
+
+The five `growth_` codes (onedoor 0.15) refuse a component a growth workflow grew,
+acting through `/v1/decide` under its own node key, before the ordinary decision runs:
+`growth_node_binding_mismatch` when the key is not the one bound to the node it claims
+to act for; `growth_node_reversed` when the node has been removed; `growth_node_quarantined`
+when a node not yet promoted asks for anything but a tier-0 read;
+`growth_privilege_exceeded` when the action needs a capability the node does not hold,
+or one the workflow's policy does not map at all; `growth_node_blocked` when the kill
+switch is engaged while the workflow is stopped. The node's status and privilege come
+from onedoor's own growth graph, never from the request.
 
 `external_authorization` (AADP -03 §8.1) is the reason on a `denied` or
 `proposed` verdict produced by a mandate-layer authority's DENY or PENDING, for any

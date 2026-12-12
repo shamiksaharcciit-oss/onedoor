@@ -168,29 +168,37 @@ def append(
     """Write one event at the end of the record, with its graph and spend, if it replays
     without fault after the record as it stands; otherwise write nothing and raise.
 
-    Runs inside the caller's transaction: the event, the graph and the spend are written
-    together or not at all."""
+    All or nothing: the event, the graph and the spend are written under one savepoint,
+    which nests inside a caller's own transaction and is its own transaction otherwise
+    (the store's connections run in autocommit)."""
     state = _replayed(conn, workflow, inputs)
     fault = state.feed(event)
     if fault is not None:
         raise GrowthRecordError(f"workflow {workflow!r}: the event would not replay: {fault}")
     position, _ = tip(conn, workflow)
-    conn.execute(
-        "INSERT INTO growth_events (workflow, position, event_id, kind, rule_id, verdict, "
-        "event_json, event_digest, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-        (
-            workflow,
-            position,
-            event["event_id"],
-            event["kind"],
-            event["rule"]["id"],
-            event["approval"]["verdict"],
-            checker.canonical(event),
-            checker.event_digest(event),
-            to_iso(now_utc()),
-        ),
-    )
-    _write_state(conn, workflow, state)
+    conn.execute("SAVEPOINT growth_append")
+    try:
+        conn.execute(
+            "INSERT INTO growth_events (workflow, position, event_id, kind, rule_id, verdict, "
+            "event_json, event_digest, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                workflow,
+                position,
+                event["event_id"],
+                event["kind"],
+                event["rule"]["id"],
+                event["approval"]["verdict"],
+                checker.canonical(event),
+                checker.event_digest(event),
+                to_iso(now_utc()),
+            ),
+        )
+        _write_state(conn, workflow, state)
+    except BaseException:
+        conn.execute("ROLLBACK TO growth_append")
+        conn.execute("RELEASE growth_append")
+        raise
+    conn.execute("RELEASE growth_append")
     return state
 
 

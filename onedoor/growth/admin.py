@@ -130,7 +130,6 @@ def install(
     ).fetchone()
     if record.has_events(conn, workflow) or (uploaded and uploaded["anchor_events"]):
         _log(conn, workflow, "install", actor, "refused", "the workflow already has a record")
-        conn.commit()
         raise GrowthAdminError(
             f"workflow {workflow!r} already has a record; install runs once, before anything else"
         )
@@ -158,6 +157,7 @@ def install(
         written.append(event_id)
         return event_id
 
+    conn.execute("SAVEPOINT growth_install")
     try:
         for name, node_type in config.oneloop.installed:
             spawn_id = write(
@@ -197,12 +197,12 @@ def install(
             (workflow, "normal", to_iso(now_utc())),
         )
         _log(conn, workflow, "install", actor, "written", f"{len(written)} events")
-        conn.commit()
     except BaseException:
-        conn.rollback()
+        conn.execute("ROLLBACK TO growth_install")
+        conn.execute("RELEASE growth_install")
         _log(conn, workflow, "install", actor, "refused", "an install event would not replay")
-        conn.commit()
         raise
+    conn.execute("RELEASE growth_install")
     return written
 
 

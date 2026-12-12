@@ -78,13 +78,24 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
+from onedoor.growth import admin as growth_admin
+from onedoor.growth import gate as growth_gate
 from onedoor.guardrail import approval_link, approvals, audit, killswitch, policy_loader
 from onedoor.guardrail import rebuild as rebuild_module
 from onedoor.guardrail.approval_link import LinkVerifyStatus, NotifyConfig
 from onedoor.guardrail.decision import PermittedIntent, decide_and_reserve, report_result
 from onedoor.guardrail.errors import ApprovalError, NeedsMoreApprovers, ReportError
 from onedoor.guardrail.executor import EngineConfig
-from onedoor.guardrail.models import ActionRequest, Budget, Decision, DecisionRef, Outcome, Source
+from onedoor.guardrail.models import (
+    ActionRequest,
+    Budget,
+    CheckId,
+    Decision,
+    DecisionRef,
+    Outcome,
+    PolicyDecision,
+    Source,
+)
 from onedoor.guardrail.policy import PolicyStore
 from onedoor.guardrail.received import extract_raw_member
 from onedoor.integrations import approval_notify
@@ -153,6 +164,11 @@ def require_decide(request: Request, authorization: str | None = Header(default=
         return token
     if request.app.state.engine.key_store.check(token, role="decide"):
         return token
+    engine = request.app.state.engine
+    with engine.lock:
+        # onedoor 0.15: a grown node's own key, accepted here (and on /v1/report) only.
+        if growth_gate.binding_for(engine.conn, token) is not None:
+            return token
     raise HTTPException(status_code=403, detail="key lacks decide role")
 
 
@@ -273,6 +289,10 @@ class DecideBody(BaseModel):
     0.12) -- the other half of the resume key, the tool call this proposal
     answers. Absent means no resume-key checks run for this call, the same
     default a 0.11.x caller already produces."""
+    node_id: str | None = None
+    """onedoor 0.15: the grown node a component acts for, sent with its node key. A
+    node key is bound to one node; a decide claiming another is refused
+    (`growth_node_binding_mismatch`). Ignored for any other key."""
 
 
 class DecideReply(BaseModel):
@@ -449,6 +469,12 @@ class EngineState:
         """How a key is recorded: a keyed fingerprint, never any part of the key."""
         return keys.fingerprint(key, self.key_secret)
 
+    def caller_principal(self, key: str) -> str:
+        """Who a decide or a report is from: a grown node's own name for its node key
+        (onedoor 0.15), otherwise the key's fingerprint, as before."""
+        binding = growth_gate.binding_for(self.conn, key)
+        return binding.principal if binding is not None else self.principal(key)
+
     @property
     def pending(self) -> list[int]:
         """Every permit awaiting a report, read from the ledger (ND-010).
@@ -572,6 +598,54 @@ def _decide_reply(outcome: Any, state: EngineState) -> DecideReply:
     )
 
 
+def _growth_node_refusal(
+    state: EngineState,
+    binding: growth_gate.NodeBinding,
+    body: DecideBody,
+    request: ActionRequest,
+    now: datetime,
+) -> DecideReply | None:
+    """A grown node's decide, refused and audited before the ordinary decision when the
+    node's binding, status or privilege does not allow it; None lets it through."""
+    config = growth_admin.load_workflow(state.conn, binding.workflow)
+    tier = PolicyStore().get(state.conn, body.action_type).tier
+    code = growth_gate.node_gate(
+        state.conn,
+        binding,
+        config,
+        claimed_node=body.node_id,
+        action_type=body.action_type,
+        action_tier=int(tier),
+        kill_switch=killswitch.is_engaged(state.conn),
+    )
+    if code is None:
+        return None
+    detail = f"grown node {binding.node_id!r} of workflow {binding.workflow!r}: {code}"
+    decision = PolicyDecision(
+        decision=Decision.DENIED,
+        effective_tier=tier,
+        nominal_tier=tier,
+        reason_code=CheckId(code),
+        detail=detail,
+    )
+    audit_id = audit.append(
+        state.conn,
+        request,
+        decision,
+        kind="decision",
+        now=now,
+        decide_principal=binding.principal,
+    )
+    return DecideReply(
+        decision=Decision.DENIED.value,
+        reason=code,
+        detail=detail,
+        effective_tier=int(tier),
+        request_id=request.request_id,
+        audit_id=audit_id,
+    )
+
+
 def create_app(
     db_path: str | None = None,
     policies: str | None = None,
@@ -661,12 +735,22 @@ def create_app(
             # brand new link pair for an approval this presentation did
             # not actually create.
             was_replay = audit.result_for_request_id(state.conn, request.request_id) is not None
+            principal = state.principal(_key)
+            binding = growth_gate.binding_for(state.conn, _key)
+            if binding is not None:
+                # onedoor 0.15: a grown node, acting under its own key. Refused here, and
+                # audited, before the ordinary decision when its binding, status or
+                # privilege does not allow the action.
+                refused = _growth_node_refusal(state, binding, body, request, now)
+                if refused is not None:
+                    return refused
+                principal = binding.principal
             outcome = decide_and_reserve(
                 request,
                 conn=state.conn,
                 config=state.config,
                 now=now,
-                principal=state.principal(_key),
+                principal=principal,
                 thread_id=body.thread_id,
                 tool_call_id=body.tool_call_id,
             )
@@ -728,8 +812,10 @@ def create_app(
             )
         intent = outcome.intent
         assert intent is not None
+        with state.lock:
+            caller = state.caller_principal(_key)
         if intent.decide_principal is None or not hmac.compare_digest(
-            intent.decide_principal, state.principal(_key)
+            intent.decide_principal, caller
         ):
             # A report is accepted only from the decide key that received the
             # permit. A different decide key -- or a row with no recorded decide
@@ -1053,5 +1139,91 @@ def create_app(
             "kill_switch": body.engaged,
             "policy_change_while_engaged": None if report is None else report.to_object(),
         }
+
+    # --- onedoor 0.15: the growth gate --------------------------------------------------
+
+    def _growth_refuse(workflow: str, caller: str, status: int, reason: str) -> JSONResponse:
+        """Refused before any check: logged, never written to the record."""
+        state.conn.execute(
+            "INSERT INTO growth_refusals (workflow, caller, status, reason, created_at) "
+            "VALUES (?,?,?,?,?)",
+            (workflow, caller, status, reason, to_iso(now_utc())),
+        )
+        body: dict[str, str] = {"reason": reason}
+        if status == 409:
+            body = {"state": "refused", "reason": reason}
+        return JSONResponse(status_code=status, content=body)
+
+    def _growth_caller(workflow: str, authorization: str | None) -> tuple[str, Any] | JSONResponse:
+        """(the requester's principal name, the workflow's configuration), or the refusal.
+        A key learns nothing about a workflow it cannot use: an unknown workflow and a key
+        not scoped to it get the same answer."""
+        if not authorization or not authorization.startswith("Bearer "):
+            return _growth_refuse(workflow, "(no key)", 401, "unauthorized")
+        token = authorization.removeprefix("Bearer ").strip()
+        if growth_gate.binding_for(state.conn, token) is not None:
+            return _growth_refuse(
+                workflow, state.caller_principal(token), 403, "node_key_not_allowed"
+            )
+        if not (
+            token in _keys("ONEDOOR_DECIDE_KEYS") or state.key_store.check(token, role="decide")
+        ):
+            return _growth_refuse(workflow, state.principal(token), 401, "unauthorized")
+        name = state.key_store.principal_for(token, role="decide")
+        try:
+            config = growth_admin.load_workflow(state.conn, workflow)
+        except growth_admin.GrowthAdminError:
+            config = None
+        if name is None or config is None or name not in config.requesters:
+            return _growth_refuse(
+                workflow, name or state.principal(token), 403, "workflow_not_allowed"
+            )
+        return name, config
+
+    @app.post("/v1/growth/{workflow}/decide", response_model=None)
+    async def growth_decide(
+        workflow: str, request: Request, authorization: str | None = Header(default=None)
+    ) -> JSONResponse:
+        raw = await request.body()
+        with state.lock:
+            caller = _growth_caller(workflow, authorization)
+            if isinstance(caller, JSONResponse):
+                return caller
+            name, config = caller
+            try:
+                body = json.loads(raw)
+            except ValueError:
+                return _growth_refuse(workflow, name, 400, "bad_request")
+            version = policy_loader.current_version(state.conn)
+            if version is None:  # pragma: no cover - loading a growth workflow records one
+                raise RuntimeError("a growth workflow is loaded but no policy version is")
+            try:
+                decided = growth_gate.decide(
+                    state.conn,
+                    config,
+                    requester=name,
+                    body=body,
+                    policy_version=version,
+                    kill_switch=killswitch.is_engaged(state.conn),
+                )
+            except growth_gate.GrowthRefused as refused:
+                return _growth_refuse(workflow, name, refused.status, refused.reason)
+            reply = growth_gate.answer(state.conn, workflow, decided.event, decided.position)
+        return JSONResponse(status_code=200, content=reply)
+
+    @app.get("/v1/growth/{workflow}/requests/{request_id}", response_model=None)
+    def growth_request(
+        workflow: str, request_id: str, authorization: str | None = Header(default=None)
+    ) -> JSONResponse:
+        with state.lock:
+            caller = _growth_caller(workflow, authorization)
+            if isinstance(caller, JSONResponse):
+                return caller
+            found = growth_gate.find(state.conn, workflow, request_id)
+            if found is None:
+                return JSONResponse(status_code=404, content={"reason": "unknown_request"})
+            event, position = found
+            reply = growth_gate.answer(state.conn, workflow, event, position)
+        return JSONResponse(status_code=200, content=reply)
 
     return app
