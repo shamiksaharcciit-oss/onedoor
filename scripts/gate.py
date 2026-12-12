@@ -1,19 +1,19 @@
-"""Run a gate and report it honestly. `python -m scripts.gate --all` (R049 §2).
+"""Run a gate and report it honestly. `python -m scripts.gate --all`.
 
 Why this exists
 -----------------
 Three laws had accumulated about how a gate must be verified, and all three lived in
 prose:
 
-- **A verification claim about a gate must come from the gate's own commands, verbatim**
-  (R010). *Exit codes travel badly; the output contract is the only thing that travels.*
-- **A gate is a command and the world it runs in** (R048). *A green gate is a claim about
+- **A verification claim about a gate must come from the gate's own commands, verbatim**.
+  *Exit codes travel badly; the output contract is the only thing that travels.*
+- **A gate is a command and the world it runs in**. *A green gate is a claim about
   an environment; state the environment or the claim is unbound.*
 - And the trap that made both urgent: `cmd | tail` followed by `$?` reads **`tail`'s**
   status, not the gate's. Third appearance on this programme, documented throughout, and
   it landed anyway.
 
-R044's ranking applies: *laws pushed into construction outrank laws kept in tests, which
+The ranking applies: *laws pushed into construction outrank laws kept in tests, which
 outrank laws kept in memos.* All three were in the weakest tier while being cited as
 though they were in the strongest. This module moves them into the first.
 
@@ -27,7 +27,7 @@ found"* and exits `0`, and a passing exit code with no contract is exactly that 
 wearing a green hat.
 
 Every run prints **what it ran, where, and with which versions**, so its output is
-distinguishable from a hand-run transcript. R049 §2: *a control that is
+distinguishable from a hand-run transcript. *A control that is
 indistinguishable from its own absence is not yet a control.*
 
 The honest limit, ratified as the right standard: this helps only when it is
@@ -226,8 +226,52 @@ def untracked_shipped_files(listing: list[str] | None = None) -> list[str]:
     return sorted(path for path in listing if path and ships(path))
 
 
+def describe_tree(head: str | None, porcelain: list[str]) -> str:
+    """One line naming the commit a run gated and whether the tree matched it.
+
+    `head` is `git rev-parse HEAD` (None outside a git checkout); `porcelain` is
+    `git status --porcelain`'s lines. A gate run is a claim about a commit only if
+    the tree was clean: staged, unstaged and untracked changes are all things the
+    run read that the commit does not hold, so each is counted, never folded into
+    "clean"."""
+    if head is None:
+        return "HEAD unknown (not a git checkout)  tree state unknown"
+    lines = [line for line in porcelain if line.strip()]
+    if not lines:
+        return f"HEAD {head}  tree clean"
+    untracked = sum(1 for line in lines if line.startswith("??"))
+    staged = sum(1 for line in lines if not line.startswith("??") and line[0] != " ")
+    unstaged = sum(1 for line in lines if not line.startswith("??") and line[1] != " ")
+    return (
+        f"HEAD {head}  tree NOT clean: {staged} staged, {unstaged} unstaged, "
+        f"{untracked} untracked (git status --porcelain)"
+    )
+
+
+def tree_state() -> str:
+    """`describe_tree` for this repository, read now."""
+
+    def _git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603 - fixed argv, shell=False
+            ["git", *args],
+            cwd=_REPO_ROOT,
+            capture_output=True,
+            text=True,
+            shell=False,
+            check=False,
+        )
+
+    head = _git("rev-parse", "HEAD")
+    if head.returncode != 0:
+        return describe_tree(None, [])
+    status = _git("status", "--porcelain")
+    if status.returncode != 0:
+        return describe_tree(None, [])
+    return describe_tree(head.stdout.strip(), status.stdout.splitlines())
+
+
 def _environment(gate: Gate) -> list[tuple[str, str]]:
-    """What world this ran in. R048's law needs stating, not assuming."""
+    """What world this ran in. A gate's environment needs stating, not assuming."""
     try:
         tool = version(gate.distribution)
     except PackageNotFoundError:
@@ -248,7 +292,7 @@ def run(gate: Gate, *, echo: bool = True) -> bool:
             print(f"  {label:<12} {value}")
 
     # No shell, no pipe. The command is a LIST, never a string: a path is data, and data
-    # pasted into a language is code until you make it not be (R049 §2). A directory
+    # pasted into a language is code until you make it not be. A directory
     # named `C:\Users\...` or one with a space in it reaches the process unchanged
     # because nothing ever parsed it.
     try:
@@ -305,6 +349,9 @@ def main(argv: list[str] | None = None) -> int:
     if not args.all and args.gate is None:
         parser.error("name a gate, or pass --all")
 
+    at_start = tree_state()
+    print(f"  gated        {at_start}")
+
     stray = untracked_shipped_files()
     if stray:
         print("GATE REFUSED: untracked file(s) in a shipped path -- stage or remove them first:")
@@ -331,6 +378,11 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.all:
             print("\n=== summary")
+            at_end = tree_state()
+            print(f"  gated        {at_start}")
+            if at_end != at_start:
+                print(f"  now          {at_end}")
+                print("  ^ the commit or the tree changed during this run")
             for name, ok in results.items():
                 count = f"  ({COUNTS[name]})" if name in COUNTS else ""
                 print(f"  {'PASS' if ok else 'FAIL'}  {name}{count}")
