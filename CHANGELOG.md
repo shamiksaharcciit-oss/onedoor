@@ -13,6 +13,14 @@ Earlier notes use 'audited by use' and 'independent checker/implementation' for
 checks made inside this project: a second implementation in this repository, and
 checks made by AI agents. No outside party has audited or reviewed onedoor.
 
+`scripts/gate.py --all` now takes the heavy-run lock by default, in
+`HEAVY_RUN.lock` beside the checkout; `ONEDOOR_HEAVY_RUN_LOCK` still overrides
+the path, and `--no-heavy-run-lock` skips it and says so. The lock file names
+its owner (host, pid, start time, command). A held lock is refused with that
+owner and how to clear a stale lock by hand; the gate never removes or takes
+over a lock it did not create. Contributor tooling only, not part of the
+installed package.
+
 ## 0.14.0 — 2026-12-10
 
 ### Breaking: read-only (tier 0) policies now honour `dry_run`

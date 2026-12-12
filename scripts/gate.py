@@ -43,6 +43,7 @@ import argparse
 import os
 import platform
 import re
+import socket
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -125,12 +126,30 @@ never a number), so it is unaffected — there is nothing here for the rule to b
 
 
 HEAVY_RUN_LOCK_ENV = "ONEDOOR_HEAVY_RUN_LOCK"
-"""Opt-in only. Unset (the default for anyone else running this gate): no
-locking at all -- nothing here changes for an ordinary clone. Set to a path
-on one person's own machine running several onedoor worktrees side by side,
-so a second full gate run refuses at the start instead of silently
-contending with the first one for CPU/IO, the way two overlapping `pytest`
-invocations against the same temp directory once did."""
+"""A path that overrides where the heavy-run lock lives. Set, it locks any
+run, a single stage included -- the original opt-in behaviour, unchanged."""
+
+NO_LOCK_FLAG = "--no-heavy-run-lock"
+
+DEFAULT_HEAVY_RUN_LOCK = Path(__file__).resolve().parent.parent.parent / "HEAVY_RUN.lock"
+"""Where a full (`--all`) run takes its lock by default: one file in the
+directory that holds the checkout, so every onedoor worktree side by side in
+that directory shares it, and a second full run refuses at the start instead
+of silently contending with the first for CPU/IO -- the way two overlapping
+`pytest` invocations against the same temp directory once did. A single-stage
+run is not a heavy run and takes no lock unless the environment variable asks
+for one. `--no-heavy-run-lock` skips the lock, and says so in the output."""
+
+
+def heavy_run_lock_path(*, full_run: bool, skip: bool) -> Path | None:
+    """The lock this run takes, or None. The skip flag wins; then the
+    environment variable; then the default, for a full run only."""
+    if skip:
+        return None
+    configured = os.environ.get(HEAVY_RUN_LOCK_ENV)
+    if configured:
+        return Path(configured)
+    return DEFAULT_HEAVY_RUN_LOCK if full_run else None
 
 
 class _HeldElsewhere(Exception):
@@ -145,14 +164,16 @@ class _HeldElsewhere(Exception):
 class _HeavyRunLock:
     """An atomic, named lock file: created exclusively (`"x"` mode, the same
     guarantee as Windows `CreateNew` -- fails if the file already exists,
-    never check-then-write), carrying one line identifying who holds it, and
-    removed only by the run that created it."""
+    never check-then-write), carrying one line naming who holds it (host, pid,
+    start time, command), and removed only by the run that created it. A lock
+    this run did not create is never removed, overwritten or taken over --
+    not even one that looks stale; clearing that is a person's decision."""
 
     def __init__(self, path: Path, *, run: str) -> None:
         self.path = path
-        self._pid_marker = f"pid={os.getpid()} "
         self._line = (
-            f"gate.py {self._pid_marker}started={datetime.now(UTC).isoformat()} run={run}\n"
+            f"gate.py host={socket.gethostname()} pid={os.getpid()} "
+            f"started={datetime.now(UTC).isoformat()} run={run}\n"
         )
 
     def acquire(self) -> None:
@@ -167,17 +188,41 @@ class _HeavyRunLock:
             raise _HeldElsewhere(owner_line) from exc
 
     def release(self) -> None:
-        """Only if this run is the one that acquired it -- matched by `pid=`,
-        the same convention the documented manual form uses."""
+        """Only if this run is the one that acquired it: the file must still
+        hold exactly the line this run wrote."""
         try:
             held = self.path.read_text(encoding="utf-8")
         except OSError:
             return
-        if self._pid_marker in held:
+        if held == self._line:
             try:
                 self.path.unlink()
             except OSError:
                 pass
+
+
+_OWNER_FIELD = re.compile(r"\b(host|pid)=(\S+)")
+
+
+def held_lock_message(path: Path, owner_line: str) -> list[str]:
+    """What a refused run prints: who holds the lock, and how a person clears
+    it if that run is gone. The gate itself never clears it."""
+    fields = dict(_OWNER_FIELD.findall(owner_line))
+    who = (
+        f"process {fields['pid']} on host {fields['host']}"
+        if "pid" in fields and "host" in fields
+        else f"process {fields['pid']}"
+        if "pid" in fields
+        else "the run named above"
+    )
+    return [
+        "GATE REFUSED: the heavy-run lock is held:",
+        f"  {owner_line}",
+        f"  lock file: {path}",
+        "Another heavy run is in progress on this machine. Not starting.",
+        f"If {who} is no longer running, the lock is stale: delete {path} by hand,",
+        "then run again. This gate never removes or takes over a lock it did not create.",
+    ]
 
 
 _PYTEST_SUMMARY = re.compile(
@@ -344,6 +389,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--all", action="store_true", help="run every declared gate and summarise")
     parser.add_argument("gate", nargs="?", choices=[g.name for g in GATES])
+    parser.add_argument(
+        NO_LOCK_FLAG,
+        dest="no_lock",
+        action="store_true",
+        help="run without the heavy-run lock (printed at the start and in the summary)",
+    )
     args = parser.parse_args(argv)
 
     if not args.all and args.gate is None:
@@ -360,15 +411,17 @@ def main(argv: list[str] | None = None) -> int:
         print("The tests stage would read them; the packaging stage builds the staged tree.")
         return 1
 
-    lock_path_str = os.environ.get(HEAVY_RUN_LOCK_ENV)
-    lock = _HeavyRunLock(Path(lock_path_str), run=" ".join(sys.argv)) if lock_path_str else None
+    skipped = f"  heavy-run lock  SKIPPED ({NO_LOCK_FLAG})"
+    lock_path = heavy_run_lock_path(full_run=args.all, skip=args.no_lock)
+    lock = _HeavyRunLock(lock_path, run=" ".join(sys.argv)) if lock_path else None
+    if args.no_lock:
+        print(skipped)
     if lock is not None:
         try:
             lock.acquire()
         except _HeldElsewhere as exc:
-            print(f"GATE REFUSED: {HEAVY_RUN_LOCK_ENV} is held:")
-            print(f"  {exc.owner_line}")
-            print("Another heavy run is in progress on this machine. Not starting.")
+            for line in held_lock_message(lock.path, exc.owner_line):
+                print(line)
             return 1
         print(f"  heavy-run lock  acquired  {lock.path}")
 
@@ -380,6 +433,8 @@ def main(argv: list[str] | None = None) -> int:
             print("\n=== summary")
             at_end = tree_state()
             print(f"  gated        {at_start}")
+            if args.no_lock:
+                print(skipped)
             if at_end != at_start:
                 print(f"  now          {at_end}")
                 print("  ^ the commit or the tree changed during this run")

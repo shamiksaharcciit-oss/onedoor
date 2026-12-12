@@ -5,6 +5,7 @@ it says the tree was clean."""
 from __future__ import annotations
 
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -51,8 +52,10 @@ def test_this_repositorys_state_is_read_for_real() -> None:
     assert gate.tree_state().startswith(f"HEAD {head}  tree ")
 
 
-def _fake_states(monkeypatch: pytest.MonkeyPatch, states: list[str]) -> None:
+def _fake_states(monkeypatch: pytest.MonkeyPatch, states: list[str], lock_dir: Path) -> None:
     seq = iter(states)
+    # A full run takes the shared lock by default; a test must never touch the real one.
+    monkeypatch.setattr(gate, "DEFAULT_HEAVY_RUN_LOCK", lock_dir / "HEAVY_RUN.lock")
     monkeypatch.setattr(gate, "tree_state", lambda: next(seq))
     monkeypatch.setattr(gate, "untracked_shipped_files", lambda: [])
     monkeypatch.setattr(gate, "run", lambda g, **kw: True)
@@ -60,10 +63,10 @@ def _fake_states(monkeypatch: pytest.MonkeyPatch, states: list[str]) -> None:
 
 
 def test_the_state_is_printed_at_the_start_and_in_the_summary(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     state = f"HEAD {SHA}  tree clean"
-    _fake_states(monkeypatch, [state, state])
+    _fake_states(monkeypatch, [state, state], tmp_path)
     assert gate.main(["--all"]) == 0
     out = capsys.readouterr().out
     before, _, summary = out.partition("=== summary")
@@ -73,11 +76,11 @@ def test_the_state_is_printed_at_the_start_and_in_the_summary(
 
 
 def test_a_change_during_the_run_is_reported(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     start = f"HEAD {SHA}  tree clean"
     end = f"HEAD {SHA}  tree NOT clean: 0 staged, 1 unstaged, 0 untracked (git status --porcelain)"
-    _fake_states(monkeypatch, [start, end])
+    _fake_states(monkeypatch, [start, end], tmp_path)
     gate.main(["--all"])
     summary = capsys.readouterr().out.partition("=== summary")[2]
     assert f"  gated        {start}" in summary
@@ -86,9 +89,9 @@ def test_a_change_during_the_run_is_reported(
 
 
 def test_a_single_gate_prints_the_state_before_it_runs(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     state = f"HEAD {SHA}  tree clean"
-    _fake_states(monkeypatch, [state])
+    _fake_states(monkeypatch, [state], tmp_path)
     assert gate.main(["lint"]) == 0
     assert f"  gated        {state}" in capsys.readouterr().out
