@@ -22,6 +22,7 @@ runs them all and any failure is corrupt. A `deny` must fail steps 4-5 with exac
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import re
@@ -401,20 +402,31 @@ def _check_inputs(fixture: Any, catalogue: Any) -> None:
 # --- replay ----------------------------------------------------------------------------
 
 
-def replay(fixture: Any, catalogue: Any) -> dict[str, Any]:
-    """Replay one record from the empty graph; the format's result object."""
-    try:
-        _check_inputs(fixture, catalogue)
-    except _Invalid as fault:
-        return {"outcome": "invalid", "field": fault.field, "event_id": ""}
-    graph = _Graph(_capabilities(fixture["root_privilege"]))
-    budgets: dict[str, str] = fixture.get("budgets", {})
-    spent: dict[str, int] = {}
-    seen: set[str] = set()
-    chain = GENESIS
-    reproduced = 0
-    proposals = 0
-    for event in fixture["events"]:
+class Replay:
+    """An incremental replay: the state after the events fed so far, one event at a time.
+
+    `feed` checks one event against the state as it stands and keeps the event's effect
+    only if it replays without fault; a faulty event leaves the state exactly as it was.
+    `replay` below is this, fed a whole record. The growth record store uses it to check
+    each event before writing it, so what is written is by construction what a replay of
+    the record re-derives.
+    """
+
+    def __init__(
+        self, root_privilege: list[str], catalogue: dict[str, Any], budgets: dict[str, str]
+    ) -> None:
+        self.graph = _Graph(_capabilities(root_privilege))
+        self.catalogue = catalogue
+        self.budgets = dict(budgets)
+        self.spent: dict[str, int] = {}
+        self.seen: set[str] = set()
+        self.chain = GENESIS
+        self.reproduced = 0
+        self.proposals = 0
+
+    def feed(self, event: Any) -> dict[str, Any] | None:
+        """None if `event` replays without fault (its effect kept); otherwise the
+        `invalid` or `refused` result, with nothing changed."""
         if not isinstance(event, dict):
             return {"outcome": "invalid", "field": "events", "event_id": ""}
         event_id = event.get("event_id")
@@ -424,28 +436,79 @@ def replay(fixture: Any, catalogue: Any) -> dict[str, Any]:
             _check_shape(event)
         except _Invalid as fault:
             return {"outcome": "invalid", "field": fault.field, "event_id": event_id}
+        graph = _Graph(
+            self.graph.root_privilege,
+            copy.deepcopy(self.graph.nodes),
+            dict(self.graph.edges),
+        )
+        spent = dict(self.spent)
         try:
-            _replay_one(event, graph, catalogue, budgets, spent, seen, chain)
+            _replay_one(event, graph, self.catalogue, self.budgets, spent, self.seen, self.chain)
         except _Refused as corrupt:
             return {"outcome": "refused", "code": corrupt.code, "event_id": event_id}
+        self.graph = graph
+        self.spent = spent
         verdict = event["approval"]["verdict"]
         if verdict == "deny":
-            reproduced += 1
+            self.reproduced += 1
         elif verdict == "propose":
-            proposals += 1
-        seen.add(event_id)
-        chain = event_digest(event)
-    statuses = [node["status"] for node in graph.nodes.values()]
-    return {
-        "outcome": "ok",
-        "graph_digest": graph.digest(),
-        "nodes": len(graph.nodes),
-        "edges": len(graph.edges),
-        "quarantine": statuses.count("quarantine"),
-        "reversed": statuses.count("reversed"),
-        "refusals_reproduced": reproduced,
-        "proposals": proposals,
-    }
+            self.proposals += 1
+        self.seen.add(event_id)
+        self.chain = event_digest(event)
+        return None
+
+    def result(self) -> dict[str, Any]:
+        """The `ok` result for the events fed so far."""
+        statuses = [node["status"] for node in self.graph.nodes.values()]
+        return {
+            "outcome": "ok",
+            "graph_digest": self.graph.digest(),
+            "nodes": len(self.graph.nodes),
+            "edges": len(self.graph.edges),
+            "quarantine": statuses.count("quarantine"),
+            "reversed": statuses.count("reversed"),
+            "refusals_reproduced": self.reproduced,
+            "proposals": self.proposals,
+        }
+
+    def digest_after(self, event: dict[str, Any]) -> str:
+        """The graph digest once `event`'s verdict is applied: for a permit, the graph
+        with its effect; for a deny or a propose, the graph unchanged. The state is not
+        changed. Used to fill an event's `record.post_digest` before it is fed."""
+        if event["approval"]["verdict"] != "permit":
+            return self.graph.digest()
+        graph = _Graph(
+            self.graph.root_privilege, copy.deepcopy(self.graph.nodes), dict(self.graph.edges)
+        )
+        _apply(event, graph, self.catalogue)
+        return graph.digest()
+
+    def graph_dict(self) -> dict[str, Any]:
+        """The graph's canonical dict, the one its digest is taken over."""
+        return self.graph.as_dict()
+
+
+def replay(fixture: Any, catalogue: Any) -> dict[str, Any]:
+    """Replay one record from the empty graph; the format's result object."""
+    try:
+        _check_inputs(fixture, catalogue)
+    except _Invalid as fault:
+        return {"outcome": "invalid", "field": fault.field, "event_id": ""}
+    state = Replay(fixture["root_privilege"], catalogue, fixture.get("budgets", {}))
+    for event in fixture["events"]:
+        stopped = state.feed(event)
+        if stopped is not None:
+            return stopped
+    return state.result()
+
+
+def check_inputs(fixture: Any, catalogue: Any) -> str | None:
+    """The field at fault in a record's inputs outside any event, or None."""
+    try:
+        _check_inputs(fixture, catalogue)
+    except _Invalid as fault:
+        return fault.field
+    return None
 
 
 def _replay_one(

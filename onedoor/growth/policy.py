@@ -24,6 +24,8 @@ The section also declares:
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -66,6 +68,36 @@ class WorkflowGrowth:
     replay_inputs: dict[str, Any]
     instruments: dict[str, tuple[str, ...]]
     rules: dict[str, RuleSpec]
+    oneloop_text: str
+    """The oneLoop policy file's text, exactly as read: what the derivation came from."""
+
+    @property
+    def oneloop_sha256(self) -> str:
+        return hashlib.sha256(self.oneloop_text.encode("utf-8")).hexdigest()
+
+    def config(self) -> dict[str, Any]:
+        """The workflow's canonical configuration, as stored and as snapshotted: enough to
+        rebuild it (`from_config`) and to re-derive its replay inputs."""
+        return {
+            "workflow": self.workflow,
+            "oneloop_policy_text": self.oneloop_text,
+            "oneloop_policy_sha256": self.oneloop_sha256,
+            "tools_are_privileges": self.tools_are_privileges,
+            "replay_inputs": self.replay_inputs,
+            "instruments": {k: list(v) for k, v in sorted(self.instruments.items())},
+            "rules": {
+                k: {
+                    "version": r.version,
+                    "production": r.production,
+                    "composition_check": r.composition_check,
+                    "tier": r.tier,
+                }
+                for k, r in sorted(self.rules.items())
+            },
+        }
+
+    def config_json(self) -> str:
+        return json.dumps(self.config(), sort_keys=True, separators=(",", ":"))
 
     def instrument_entry(self, instrument: str) -> str | None:
         """The table entry covering `instrument`: itself, or the longest `X` with
@@ -158,9 +190,20 @@ def _load_workflow(workflow: str, raw: Any, base_dir: Path) -> WorkflowGrowth:
         raise GrowthPolicyError(f"{workflow}.oneloop_policy", "must name a file")
     path = (base_dir / path_value).resolve()
     try:
-        policy = oneloop_policy.load(path)
+        text = path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as undecodable:
+        raise GrowthPolicyError(f"{workflow}.oneloop_policy", "is not UTF-8") from undecodable
     except FileNotFoundError as missing:
         raise GrowthPolicyError(f"{workflow}.oneloop_policy", f"{path} not found") from missing
+    return _build(workflow, raw, text)
+
+
+def _build(workflow: str, raw: dict[str, Any], text: str) -> WorkflowGrowth:
+    flag = raw["tools_are_privileges"]
+    if not isinstance(flag, bool):
+        raise GrowthPolicyError(f"{workflow}.tools_are_privileges", "must be true or false")
+    try:
+        policy = oneloop_policy.parse(yaml.safe_load(text))
     except oneloop_policy.PolicyFormatError as refused:
         raise GrowthPolicyError(f"{workflow}.oneloop_policy", str(refused)) from refused
     except yaml.YAMLError as unreadable:
@@ -172,7 +215,23 @@ def _load_workflow(workflow: str, raw: Any, base_dir: Path) -> WorkflowGrowth:
         replay_inputs=oneloop_policy.replay_inputs(policy, tools_are_privileges=flag),
         instruments=_load_instruments(f"{workflow}.instruments", raw["instruments"], policy),
         rules=_load_rules(f"{workflow}.rules", raw["rules"], policy),
+        oneloop_text=text,
     )
+
+
+def from_config(config: dict[str, Any]) -> WorkflowGrowth:
+    """Rebuild a workflow from its stored configuration, validating it again exactly as
+    the `growth:` section was validated: a stored row is never trusted on its own word."""
+    workflow = config["workflow"]
+    raw = {
+        "tools_are_privileges": config["tools_are_privileges"],
+        "instruments": config["instruments"],
+        "rules": config["rules"],
+    }
+    built = _build(workflow, raw, config["oneloop_policy_text"])
+    if built.config() != config:
+        raise GrowthPolicyError(workflow, "the stored configuration does not rebuild to itself")
+    return built
 
 
 def load_section(section: Any, base_dir: Path) -> dict[str, WorkflowGrowth]:

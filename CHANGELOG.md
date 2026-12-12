@@ -26,6 +26,17 @@ instrument, and its rule tiers may be stricter than the oneLoop policy's, never
 weaker. A oneLoop policy file loads all or nothing, refusing anything its format
 does not allow.
 
+A growth workflow's record is kept in the store, append-only, with its graph and
+budget spend beside it in the same transaction; every event is checked against a
+replay of the record before it is written. At every boot the stored graph and
+spend must equal a fresh replay of the record, or nothing starts, and a policy
+change the existing record cannot satisfy refuses the whole load. The growth
+section and the oneLoop policy file's text join the policy version, only when a
+growth workflow exists, so a policy set without one keeps its hash. `python -m
+onedoor.growth install` writes a workflow's installed nodes once, after checking
+an admin account's password, and names that admin by pseudonym; `python -m onedoor.growth export` writes the record
+in replay-fixture shape.
+
 ### Changed
 
 Earlier notes use 'audited by use' and 'independent checker/implementation' for
