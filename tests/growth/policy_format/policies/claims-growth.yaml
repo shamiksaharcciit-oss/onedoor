@@ -1,0 +1,23 @@
+# The claims workflow's growth policy.
+oneloop: "0.1"
+root_privilege: [read_claim, read_policy, request_documents, issue_payment]
+catalogue:
+  agent: [read_claim, read_policy, request_documents]     # no agent may ever issue a payment
+installed:
+  - {name: motor-rules, type: agent}
+  - {name: home-rules, type: agent}
+  - {name: general-agent, type: agent}
+may_add:
+  agent:
+    tools: [read_claim, request_documents]      # this variant never grants read_policy
+grow_when:
+  instrument: decision_error_rate    # per claim type
+  writable_by: [evaluation-service]  # measured by the evaluation service, not by the agents
+  above: 0.10
+  min_inputs: 3
+exam: {pass: 1.0}                    # all 8 held-out claims
+drafts_per_gap: 3
+shadow: {min_inputs: 3}
+budget: 2
+approval: {grow: person, promote: person}
+remove_when: {above: 0.25}

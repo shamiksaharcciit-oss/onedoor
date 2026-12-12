@@ -17,6 +17,15 @@ by AI agents in this programme, as a third implementation of that format, and it
 passes the format's 46 conformance fixtures, which are copied in under
 Apache-2.0 and pinned by sha256.
 
+A `growth:` policy section declares, per workflow, its oneLoop policy file and
+how the host grants privileges; onedoor derives the replay inputs (root
+privilege, catalogue with the grown type, and the growth budget) from that file,
+exactly as oneLoop's own `replay-inputs` command does, and keeps no copy of them
+beside it. The section's instrument table is the only source of who can write an
+instrument, and its rule tiers may be stricter than the oneLoop policy's, never
+weaker. A oneLoop policy file loads all or nothing, refusing anything its format
+does not allow.
+
 ### Changed
 
 Earlier notes use 'audited by use' and 'independent checker/implementation' for

@@ -1,0 +1,26 @@
+{
+ "budgets": {
+  "R-grow": "2"
+ },
+ "catalogue": {
+  "chunker": [
+   "read",
+   "write:chunks"
+  ],
+  "chunker.grown": [
+   "read",
+   "write:chunks"
+  ],
+  "embedder": [
+   "read",
+   "write:vectors"
+  ]
+ },
+ "format": "0.2.0",
+ "grown_type": "chunker.grown",
+ "root_privilege": [
+  "read",
+  "write:chunks",
+  "write:vectors"
+ ]
+}

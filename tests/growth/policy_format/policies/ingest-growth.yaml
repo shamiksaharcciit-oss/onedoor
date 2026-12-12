@@ -1,0 +1,23 @@
+# The ingest pipeline's growth policy: the only thing the team writes.
+oneloop: "0.1"
+root_privilege: [read, "write:chunks", "write:vectors"]
+catalogue:                         # node types and the most each may do
+  chunker: [read, "write:chunks"]
+  embedder: [read, "write:vectors"]
+installed:                         # what the workflow already has
+  - {name: chunker-generic, type: chunker}
+  - {name: embedder, type: embedder}
+may_add:                           # what growth may add, and with which tools
+  chunker:
+    tools: [split_paragraphs, extract_tags, csv_rows, json_fields]
+grow_when:
+  instrument: parse_error_rate     # measured per document type
+  writable_by: [ops-metrics]       # written by the metrics service, never by the pipeline
+  above: 0.10
+  min_inputs: 2
+exam: {pass: 1.0}                  # every held-out case
+drafts_per_gap: 3
+shadow: {min_inputs: 2}
+budget: 2                          # new chunkers this policy allows
+approval: {grow: person, promote: person}
+remove_when: {above: 0.25}         # removal never asks anyone

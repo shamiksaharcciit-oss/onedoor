@@ -1,0 +1,24 @@
+{
+ "budgets": {
+  "R-grow": "2"
+ },
+ "catalogue": {
+  "agent": [
+   "read_claim",
+   "read_policy",
+   "request_documents"
+  ],
+  "agent.grown": [
+   "read_claim",
+   "request_documents"
+  ]
+ },
+ "format": "0.2.0",
+ "grown_type": "agent.grown",
+ "root_privilege": [
+  "read_claim",
+  "read_policy",
+  "request_documents",
+  "issue_payment"
+ ]
+}
