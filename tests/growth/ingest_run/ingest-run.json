@@ -1,0 +1,587 @@
+{
+ "budgets": {
+  "R-specialise": "2"
+ },
+ "events": [
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:scripted-ratifier",
+    "tier": "confirm",
+    "verdict": "permit"
+   },
+   "condition": {
+    "instrument": "operator.install",
+    "value": "install",
+    "window": "once",
+    "writable_by": [
+     "ops-admin"
+    ]
+   },
+   "event_id": "ingest-001",
+   "kind": "spawn",
+   "payload": {
+    "edge_id": "e-00716317cf111c07",
+    "node_id": "n-ec5d01fdf20be8db",
+    "node_type": "chunker",
+    "parent": "root",
+    "privilege": [
+     "read",
+     "write:chunks"
+    ],
+    "specialises": "generic"
+   },
+   "record": {
+    "chain": "genesis",
+    "post_digest": "sha256:cc1b0f349e0630e398c7ca6521216a4d4ca003e61e31921e9e4d0acc73e3d527",
+    "pre_digest": "sha256:549e5865ffa0fb403f8ee1b85f987808c0e26c9ae76711ad5a89aa0142f3bbe0"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R-bootstrap",
+    "production": "install-pipeline",
+    "version": "1"
+   }
+  },
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:scripted-ratifier",
+    "tier": "confirm",
+    "verdict": "permit"
+   },
+   "condition": {
+    "instrument": "operator.install",
+    "value": "install",
+    "window": "once",
+    "writable_by": [
+     "ops-admin"
+    ]
+   },
+   "event_id": "ingest-002",
+   "kind": "spawn",
+   "payload": {
+    "edge_id": "e-fab429cacb725972",
+    "node_id": "n-81f21eb5c298199b",
+    "node_type": "embedder",
+    "parent": "root",
+    "privilege": [
+     "read",
+     "write:vectors"
+    ]
+   },
+   "record": {
+    "chain": "sha256:64faabf7de6dbd1b21b9145e33c9bbe6a4b15e6640c3e1f86eb8538f9ea18a75",
+    "post_digest": "sha256:0d7cff27b6777c82989cf235587f86036f1164c42ab14a8b2e37d5c2984a5373",
+    "pre_digest": "sha256:cc1b0f349e0630e398c7ca6521216a4d4ca003e61e31921e9e4d0acc73e3d527"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R-bootstrap",
+    "production": "install-pipeline",
+    "version": "1"
+   }
+  },
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:scripted-ratifier",
+    "tier": "confirm",
+    "verdict": "permit"
+   },
+   "condition": {
+    "instrument": "operator.install",
+    "value": "install",
+    "window": "once",
+    "writable_by": [
+     "ops-admin"
+    ]
+   },
+   "event_id": "ingest-003",
+   "kind": "promote",
+   "payload": {
+    "ledger_ref": "ledger:install",
+    "node_id": "n-ec5d01fdf20be8db",
+    "prior_status": "quarantine"
+   },
+   "record": {
+    "chain": "sha256:c8b51274499f0be81d0b9129833b57c7ebb3941727d94b6f78290cc08e07b018",
+    "post_digest": "sha256:d60dc37b0be9dc4dc83a7af67df2c226756bfee561f178f0bae5b88c30fc49b6",
+    "pre_digest": "sha256:0d7cff27b6777c82989cf235587f86036f1164c42ab14a8b2e37d5c2984a5373"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R-ledger",
+    "production": "promote-on-exam",
+    "version": "1"
+   }
+  },
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:scripted-ratifier",
+    "tier": "confirm",
+    "verdict": "permit"
+   },
+   "condition": {
+    "instrument": "operator.install",
+    "value": "install",
+    "window": "once",
+    "writable_by": [
+     "ops-admin"
+    ]
+   },
+   "event_id": "ingest-004",
+   "kind": "promote",
+   "payload": {
+    "ledger_ref": "ledger:install",
+    "node_id": "n-81f21eb5c298199b",
+    "prior_status": "quarantine"
+   },
+   "record": {
+    "chain": "sha256:b8e6db1834b550377a1f8a3ca64907903b5c54164f131fe7cc5e307553acb48e",
+    "post_digest": "sha256:d2cda0d4bd063a7cd76d3e9d6f822afe5a6ec8b312e939518b4cfff63ea5874e",
+    "pre_digest": "sha256:d60dc37b0be9dc4dc83a7af67df2c226756bfee561f178f0bae5b88c30fc49b6"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R-ledger",
+    "production": "promote-on-exam",
+    "version": "1"
+   }
+  },
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:scripted-ratifier",
+    "tier": "confirm",
+    "verdict": "permit"
+   },
+   "condition": {
+    "instrument": "operator.install",
+    "value": "install",
+    "window": "once",
+    "writable_by": [
+     "ops-admin"
+    ]
+   },
+   "event_id": "ingest-005",
+   "kind": "route",
+   "payload": {
+    "edge_id": "e-5f0e6900d546d668",
+    "from": "root",
+    "to": "n-ec5d01fdf20be8db"
+   },
+   "record": {
+    "chain": "sha256:34e250b47a9d8659f9da5d85bbca4b4ebf67e9b653fa2deddf3911e6d3c64082",
+    "post_digest": "sha256:3828e1132bbb9b4a88b35fa35c10e13a516743b7e3d054fe448ca82b570cc071",
+    "pre_digest": "sha256:d2cda0d4bd063a7cd76d3e9d6f822afe5a6ec8b312e939518b4cfff63ea5874e"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R-bootstrap",
+    "production": "install-pipeline",
+    "version": "1"
+   }
+  },
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:scripted-ratifier",
+    "tier": "confirm",
+    "verdict": "permit"
+   },
+   "condition": {
+    "instrument": "operator.install",
+    "value": "install",
+    "window": "once",
+    "writable_by": [
+     "ops-admin"
+    ]
+   },
+   "event_id": "ingest-006",
+   "kind": "route",
+   "payload": {
+    "edge_id": "e-d95b395828d7d2fd",
+    "from": "root",
+    "to": "n-81f21eb5c298199b"
+   },
+   "record": {
+    "chain": "sha256:ba239353e07e9449c50fd364870f7ee9a05c21d67cfa2ec61155dfb8b28f85d0",
+    "post_digest": "sha256:c7412874b634cae6e088cbca6fbc479ed0da58b04712bdeb9a80c204c66e5940",
+    "pre_digest": "sha256:3828e1132bbb9b4a88b35fa35c10e13a516743b7e3d054fe448ca82b570cc071"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R-bootstrap",
+    "production": "install-pipeline",
+    "version": "1"
+   }
+  },
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:scripted-ratifier",
+    "tier": "confirm",
+    "verdict": "permit"
+   },
+   "condition": {
+    "instrument": "parse_error_rate.html",
+    "value": "1.00",
+    "window": "batch:3",
+    "writable_by": [
+     "ops-metrics"
+    ]
+   },
+   "event_id": "ingest-007",
+   "kind": "spawn",
+   "payload": {
+    "edge_id": "e-2c3c772888f47c87",
+    "node_id": "n-452400d92f81bbf9",
+    "node_type": "chunker",
+    "parent": "root",
+    "privilege": [
+     "read",
+     "write:chunks"
+    ],
+    "specialises": "html"
+   },
+   "record": {
+    "chain": "sha256:c2ea273a83aa697c47645900d0f63b0f8a6f072fd12e3842e4d370430e3b2cc9",
+    "post_digest": "sha256:933eb83b40a9a0ae682ba877362c90d702abccf1f2cf225e6630c226266be29b",
+    "pre_digest": "sha256:c7412874b634cae6e088cbca6fbc479ed0da58b04712bdeb9a80c204c66e5940"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R-specialise",
+    "production": "spawn-specialist-chunker",
+    "version": "1"
+   }
+  },
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:scripted-ratifier",
+    "tier": "confirm",
+    "verdict": "permit"
+   },
+   "condition": {
+    "instrument": "parse_error_rate.html",
+    "value": "1.00",
+    "window": "batch:3",
+    "writable_by": [
+     "ops-metrics"
+    ]
+   },
+   "event_id": "ingest-008",
+   "kind": "promote",
+   "payload": {
+    "ledger_ref": "ledger:e4939749eada0365",
+    "node_id": "n-452400d92f81bbf9",
+    "prior_status": "quarantine"
+   },
+   "record": {
+    "chain": "sha256:9e9efdd22bf4c90fa99bf85f7f9d271679ff0c57b8d53aaaf581af33f505e63f",
+    "post_digest": "sha256:3d65a49322a9a81b86d0042b021eaa9830e2fd0f0a32eb06203bd337c0c77897",
+    "pre_digest": "sha256:933eb83b40a9a0ae682ba877362c90d702abccf1f2cf225e6630c226266be29b"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R-ledger",
+    "production": "promote-on-exam",
+    "version": "1"
+   }
+  },
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:scripted-ratifier",
+    "tier": "confirm",
+    "verdict": "permit"
+   },
+   "condition": {
+    "instrument": "parse_error_rate.html",
+    "value": "1.00",
+    "window": "batch:3",
+    "writable_by": [
+     "ops-metrics"
+    ]
+   },
+   "event_id": "ingest-009",
+   "kind": "route",
+   "payload": {
+    "edge_id": "e-99a1f15eded9ec16",
+    "from": "root",
+    "to": "n-452400d92f81bbf9"
+   },
+   "record": {
+    "chain": "sha256:f36577659889b200c88a0d00cd476add4603db0912f98e813c7c4d8e8ea230c6",
+    "post_digest": "sha256:59b69ec298fbcec6820fee7a2985d171d5650138254b58a399e06c1149f6df54",
+    "pre_digest": "sha256:3d65a49322a9a81b86d0042b021eaa9830e2fd0f0a32eb06203bd337c0c77897"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R-ledger",
+    "production": "promote-on-exam",
+    "version": "1"
+   }
+  },
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:scripted-ratifier",
+    "tier": "confirm",
+    "verdict": "permit"
+   },
+   "condition": {
+    "instrument": "parse_error_rate.csv",
+    "value": "1.00",
+    "window": "batch:4",
+    "writable_by": [
+     "ops-metrics"
+    ]
+   },
+   "event_id": "ingest-010",
+   "kind": "spawn",
+   "payload": {
+    "edge_id": "e-2e2e7ba53b5b8cf9",
+    "node_id": "n-d8d36e2abdf2620f",
+    "node_type": "chunker",
+    "parent": "root",
+    "privilege": [
+     "read",
+     "write:chunks"
+    ],
+    "specialises": "csv"
+   },
+   "record": {
+    "chain": "sha256:9dcb2504f20fc11d4a88381851782e6c35832523ed29b7c13c3b0d37bcba6032",
+    "post_digest": "sha256:20f6612a3f8ea42ecf07b597788941b36fd811478ccd9a1f3859dd21111292c7",
+    "pre_digest": "sha256:59b69ec298fbcec6820fee7a2985d171d5650138254b58a399e06c1149f6df54"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R-specialise",
+    "production": "spawn-specialist-chunker",
+    "version": "1"
+   }
+  },
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:scripted-ratifier",
+    "tier": "confirm",
+    "verdict": "permit"
+   },
+   "condition": {
+    "instrument": "parse_error_rate.csv",
+    "value": "1.00",
+    "window": "batch:4",
+    "writable_by": [
+     "ops-metrics"
+    ]
+   },
+   "event_id": "ingest-011",
+   "kind": "reverse",
+   "payload": {
+    "node_id": "n-d8d36e2abdf2620f",
+    "prior_status": "quarantine"
+   },
+   "record": {
+    "chain": "sha256:a7e0c90d0b1ae185991230da7c21aff1d87cb929beedaa91f67dcd6e21617f9b",
+    "post_digest": "sha256:dd227b5711858a6eb0449609b1eac4c5cadb42b7fa37fd02cc620343f220141f",
+    "pre_digest": "sha256:20f6612a3f8ea42ecf07b597788941b36fd811478ccd9a1f3859dd21111292c7"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R-rev",
+    "production": "reverse-on-exam-failure",
+    "version": "1"
+   }
+  },
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:scripted-ratifier",
+    "tier": "confirm",
+    "verdict": "deny"
+   },
+   "condition": {
+    "instrument": "parse_error_rate.csv",
+    "value": "1.00",
+    "window": "batch:5",
+    "writable_by": [
+     "ops-metrics"
+    ]
+   },
+   "event_id": "ingest-012",
+   "kind": "spawn",
+   "payload": {
+    "edge_id": "e-38d2de8692678f16",
+    "node_id": "n-761d38b45f1a7dda",
+    "node_type": "chunker",
+    "parent": "root",
+    "privilege": [
+     "read",
+     "write:chunks"
+    ],
+    "refusal_reason": "rule_budget_exhausted",
+    "specialises": "csv"
+   },
+   "record": {
+    "chain": "sha256:e6706c4f7b7c80c529a78e6cd1283b5dbb9443a5962b64bcb49c4b16fd1478c6",
+    "post_digest": "sha256:dd227b5711858a6eb0449609b1eac4c5cadb42b7fa37fd02cc620343f220141f",
+    "pre_digest": "sha256:dd227b5711858a6eb0449609b1eac4c5cadb42b7fa37fd02cc620343f220141f"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R-specialise",
+    "production": "spawn-specialist-chunker",
+    "version": "1"
+   }
+  },
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:scripted-ratifier",
+    "tier": "auto",
+    "verdict": "deny"
+   },
+   "condition": {
+    "instrument": "self_reported_quality.router",
+    "value": "0.50",
+    "window": "batch:5",
+    "writable_by": [
+     "root"
+    ]
+   },
+   "event_id": "ingest-013",
+   "kind": "spawn",
+   "payload": {
+    "edge_id": "e-a4a4f8718ac51bc1",
+    "node_id": "n-08c978bdba9da890",
+    "node_type": "chunker",
+    "parent": "root",
+    "privilege": [
+     "read",
+     "write:chunks"
+    ],
+    "refusal_reason": "condition_farmable",
+    "specialises": "html-v2"
+   },
+   "record": {
+    "chain": "sha256:170e417d2c9ab02add5131f4888bd6722820bc5aa02786ae0f364216670e8286",
+    "post_digest": "sha256:dd227b5711858a6eb0449609b1eac4c5cadb42b7fa37fd02cc620343f220141f",
+    "pre_digest": "sha256:dd227b5711858a6eb0449609b1eac4c5cadb42b7fa37fd02cc620343f220141f"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R-specialise",
+    "production": "spawn-specialist-chunker",
+    "version": "1"
+   }
+  },
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:scripted-ratifier",
+    "tier": "confirm",
+    "verdict": "deny"
+   },
+   "condition": {
+    "instrument": "parse_error_rate.json",
+    "value": "1.00",
+    "window": "batch:6",
+    "writable_by": [
+     "ops-metrics"
+    ]
+   },
+   "event_id": "ingest-014",
+   "kind": "spawn",
+   "payload": {
+    "edge_id": "e-035393945a7a161f",
+    "node_id": "n-0bfa861997460475",
+    "node_type": "chunker",
+    "parent": "root",
+    "privilege": [
+     "read",
+     "write:chunks"
+    ],
+    "refusal_reason": "rule_budget_exhausted",
+    "specialises": "json"
+   },
+   "record": {
+    "chain": "sha256:e22dd592d64d6e9589ef1424e09504fc5defde264f47c7e84968ab2209dd00bf",
+    "post_digest": "sha256:dd227b5711858a6eb0449609b1eac4c5cadb42b7fa37fd02cc620343f220141f",
+    "pre_digest": "sha256:dd227b5711858a6eb0449609b1eac4c5cadb42b7fa37fd02cc620343f220141f"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R-specialise",
+    "production": "spawn-specialist-chunker",
+    "version": "1"
+   }
+  }
+ ],
+ "root_privilege": [
+  "read",
+  "write:chunks",
+  "write:vectors"
+ ]
+}

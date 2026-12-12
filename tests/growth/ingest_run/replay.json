@@ -1,0 +1,10 @@
+{
+ "edges": 7,
+ "graph_digest": "sha256:dd227b5711858a6eb0449609b1eac4c5cadb42b7fa37fd02cc620343f220141f",
+ "nodes": 4,
+ "outcome": "ok",
+ "proposals": 0,
+ "quarantine": 0,
+ "refusals_reproduced": 3,
+ "reversed": 1
+}

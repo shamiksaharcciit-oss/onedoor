@@ -345,6 +345,33 @@ still a hit, since nothing elsewhere in this repository is a GitHub
 Actions workflow for this convention to apply to."""
 
 
+_RECEIPT_ID_HEX = re.compile(r"[0-9a-f]{16}")
+_RECEIPT_ID_PREFIXES = ("n-", "e-")
+"""A growth record's receipt-allocated id, which is not a commit id. Growth-event format
+0.2.0 (FORMAT.md, "Identity") allocates a spawned node's id as
+`"n-" + digest({"event_id": <event_id>})[7:23]` and an edge's as
+`"e-" + digest({"event_id": <event_id>, "edge": "1"})[7:23]`: exactly 16 lowercase hex
+characters after `n-` or `e-`. Allowed by STRUCTURE, as narrowly as that rule: the run
+must be exactly 16 lowercase hex characters, preceded by exactly `n-` or `e-`, with no
+letter, digit, `_` or `-` immediately before the prefix or after the 16th character. 15 or
+17 characters, uppercase hex, any other prefix (`x-`, `en-`), a bare 16-character run, the
+same id inside a longer token, and a 40-character commit id after `n-` are all still hits."""
+
+
+def _is_token_char(ch: str) -> bool:
+    return ch.isalnum() or ch in "_-"
+
+
+def _is_receipt_allocated_id(matched: str, text: str, start: int, end: int) -> bool:
+    if not _RECEIPT_ID_HEX.fullmatch(matched):
+        return False
+    if start < 2 or text[start - 2 : start] not in _RECEIPT_ID_PREFIXES:
+        return False
+    before = text[start - 3] if start >= 3 else ""
+    after = text[end] if end < len(text) else ""
+    return not (before and _is_token_char(before)) and not (after and _is_token_char(after))
+
+
 @dataclass(frozen=True)
 class Hit:
     category: str
@@ -463,6 +490,11 @@ _COMMIT_ID_ALLOWED_EXACT: dict[str, frozenset[str]] = {
     "examples/integrations/hermes/plugin.py": frozenset(
         {"bf0203a794a07aac3ff764972ab9087baa4e4f4e", "ae2a81ccc00e9b7c06301523e5bb09608397149c"}
     ),
+    # Not a commit id: the `ledger_ref` value `ledger:<16 hex>` in the growth gate's ingest-run
+    # conformance fixture, oneLoop's own reference, copied byte for byte and pinned by sha256
+    # 43cf2e8b6d58ae42dcc8caa146ebcc26a5a09c907ec1ff5e38fd77b1b9174931 in
+    # tests/growth/test_checker_conformance.py. This one string, in this one file, only.
+    "tests/growth/ingest_run/ingest-run.json": frozenset({"e4939749eada0365"}),
 }
 """A real commit id that must legitimately stay, by exact (path, id)
 pair: every one of these is a real, PUBLISHED commit on this project's
@@ -600,6 +632,8 @@ def _is_allowed_commit_id(
         and any(m.span(1) == (start, end) for m in _ACTION_PIN_RE.finditer(text))
     ):
         return True  # a GitHub Actions `uses:` pin, not a commit id
+    if _is_receipt_allocated_id(matched, text, start, end):
+        return True  # a growth record's receipt-allocated node or edge id
     window = text[max(0, start - 16) : start]
     if _DIGEST_PREFIX_RE.search(window):
         return True  # a pinned dependency digest or checksum, not a commit id

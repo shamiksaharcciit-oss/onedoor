@@ -7,6 +7,16 @@ not in this repository.
 
 ## 0.15.0 — Unreleased
 
+### Added
+
+`onedoor.growth.checker` replays a growth record in growth-event format 0.2.0
+and re-derives every decision in it: permits, reproduced denies and proposals,
+with the format's refusal codes, graph digests and per-rule budgets. It is the
+first part of 0.15's growth gate. It was written from the format's text alone,
+by AI agents in this programme, as a third implementation of that format, and it
+passes the format's 46 conformance fixtures, which are copied in under
+Apache-2.0 and pinned by sha256.
+
 ### Changed
 
 Earlier notes use 'audited by use' and 'independent checker/implementation' for
