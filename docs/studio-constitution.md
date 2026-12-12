@@ -7,7 +7,7 @@ correspondence around it is process, not product, and lives outside this
 public repository; this constitution is what is in force, and
 does not depend on a reader being able to fetch the memo.
 
-**Origin pinned by digest** (R054 §2), so *"this document faithfully descends from that
+**Origin pinned by digest**, so *"this document faithfully descends from that
 memo plus the amendments listed in §3"* is **checkable rather than narrated**:
 
 ```
@@ -15,15 +15,15 @@ sha256(Policy_Studio_Design_Note_2026-08-22.md) = aa8cd7c50043c2ef1768d5658b0197
 ```
 
 **That is an OBSERVATION, not the memo's integrity hash — because the memo has none.**
-R054 asked for "the memo's integrity hash"; the design note carries no `Integrity:`
-footer and is recorded as **ABSENT — no integrity claim** (R030 §2). So what is pinned
+The pin was asked for as "the memo's integrity hash"; the design note carries no `Integrity:`
+footer and is recorded as **ABSENT — no integrity claim**. So what is pinned
 here is a whole-file digest **computed by delivery over the copy that existed in this
 repository at the time**, true of those bytes and asserting nothing about who sealed
 them. The same observation, with the same reasoning, is recorded in that
 correspondence's own `INTEGRITY.md`; citing it as an integrity hash would manufacture
 a claim nobody made, which is the one thing a provenance document must never do.
 
-**Why this document exists at all.** R053 §1 amended principle 5 and directed that *"the
+**Why this document exists at all.** Amendment 1 changed principle 5 and directed that *"the
 amendment is recorded in the constitution's own change history."* The constitution had no
 change history — it lives inside an **archived design memo**, and archived memos are
 immutable on this programme: an annotation changes `body` and breaks the digest, so
@@ -44,20 +44,20 @@ the memo, verbatim.
    human-ratified canonical artifact (hashed into `version_hash`) is ever active. Runtime
    enforcement stays deterministic and model-free.
 
-2. **The explanation derives from the artifact, never the model's memory** (X-11 for
-   policies). Plain-English renderings of rules are generated from the compiled canonical
-   form. The drafting model does not narrate its own output.
+2. **The explanation derives from the artifact, never the model's memory.** Plain-English
+   renderings of rules are generated from the compiled canonical form. The drafting model
+   does not narrate its own output.
 
 3. **Adjustable parameters are the review surface; defaults are fail-closed.** Proposals
    arrive as named dials (caps, windows, tier floors, effect classes), every default
-   conservative. R027's rule binds the generator: it may never emit a rule whose safety
+   conservative. An existing rule binds the generator: it may never emit a rule whose safety
    depends on an optional second declaration.
 
 4. **Non-coverage is stated, never silent** (three-outcome for drafting). Every proposal
    ends with the dark-surface list: what the description mentioned that got no rule, and
    why. A policy set that does not declare its gaps is an E11 violation in product form.
 
-5. **Every derivation gets a record.** *(Amended — R053 §1; see §3.)*
+5. **Every derivation gets a record.** *(Amended — Amendment 1; see §3.)*
 
    > Every derivation gets a record. A record that promises re-derivation is a receipt; a
    > record that cannot promise it says so on its face. No derivation goes unrecorded, and
@@ -77,7 +77,7 @@ instrument on the aliasing-benchmark pattern — published cases, **published mi
 
 ## 3. Change history
 
-### 2026-08-27 — principle 5, the noun: *receipt* → *record* (R053 §1)
+### Amendment 1 — principle 5, the noun: *receipt* → *record*
 
 **Was:** *"The derivation gets a receipt."*
 
@@ -91,8 +91,9 @@ the instrument pins the **conditions**, never the output.
 
 Delivery flagged the contradiction rather than resolving it locally, and the
 constitution was amended rather than stretched, on a law the programme already owned: **a ruling's
-own vocabulary is not exempt from the ruling's law** (R051 §1). A constitution whose own
-noun outruns the computation is R050 §4's defect installed at the top of the document.
+own vocabulary is not exempt from the ruling's law**. A constitution whose own
+noun outruns the computation is the defect of a word promising more than its check
+delivers, installed at the top of the document.
 
 **Effect on existing artifacts: none.** Every receipt already emitted — backtest,
 ratification, anchoring — *is* recomputable and satisfies the amended wording unchanged.

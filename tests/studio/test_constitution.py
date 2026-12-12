@@ -94,4 +94,7 @@ def test_principle_five_carries_the_amended_wording() -> None:
     text = LIVING.read_text(encoding="utf-8")
     assert "Every derivation gets a record" in text
     assert "A record that promises re-derivation is a receipt" in text
-    assert "R053" in text, "the amendment must cite the ruling that made it"
+    assert "Amendment 1" in text, "the amendment must carry its own amendment number"
+    assert not re.search(r"\bR0\d\d\b", text), (
+        "the constitution cites its own amendment numbers, never an internal ruling id"
+    )

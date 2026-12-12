@@ -31,8 +31,8 @@ Forward 003 clarified two readings of that definition, both binding:
     missing final LF is tolerated; any byte after that LF -- whitespace included -- is
     malformed, never ignorable: a passing verification must attest every byte in the
     file, and the permissive reading lets unattested content ride under a green
-    verdict. (The tolerance was ratified on the forensics channel and relayed in
-    R014 section 3; delivery's first pass required the LF, which was stricter than
+    verdict. (The tolerance was ratified on the forensics channel; delivery's first
+    pass required the LF, which was stricter than
     the rule. Tightening is not automatically conforming.)
 
 Four traps, all walked into rather than foreseen, all now regression-tested:
@@ -66,7 +66,7 @@ Four traps, all walked into rather than foreseen, all now regression-tested:
    now reports what it observed and leaves the question of whether that is expected to
    `docs/from_core/INTEGRITY.md`, which records provenance per file.
 
-   **RULED (R030 section 2): an artifact with no footer makes NO INTEGRITY CLAIM, and
+   **RULED: an artifact with no footer makes NO INTEGRITY CLAIM, and
    is therefore ABSENT** -- never rejected, which would punish the archive for being
    honest about its own history, and never blended with `unverifiable`, which would
    invent a claim nobody made. Three states, three meanings: absent is no claim,
@@ -155,8 +155,8 @@ def verify(path: Path) -> Result:
     # CR/LF bytes; found by probing the clause rather than by reading the code.
     line_end = raw.find(b"\n", start)
     if line_end == -1:
-        # Missing final LF is TOLERATED (ratified on the forensics channel, relayed
-        # in R014 §3): the file ends at the footer line with AT MOST one terminating
+        # Missing final LF is TOLERATED (ratified on the forensics channel):
+        # the file ends at the footer line with AT MOST one terminating
         # LF. Delivery's first pass required the LF and was stricter than the rule --
         # the opposite error to the permissive one it had just fixed, and a reminder
         # that tightening is not automatically conforming.
@@ -201,7 +201,7 @@ def digest_of(path: Path) -> str | None:
 def table(paths: list[Path]) -> str:
     """Emit the ledger's digest rows.
 
-    R012: *a digest in a ledger is generated, never transcribed.* Any recorded
+    The rule: *a digest in a ledger is generated, never transcribed.* Any recorded
     digest must be emitted into its cell by the verifier that computes it -- a
     hand-copied digest is a claim with no guard, and it will drift while staying
     green. So this function, not a human, writes those cells.
@@ -236,7 +236,7 @@ def write_block(ledger: Path, paths: list[Path]) -> bool:
 
     The register has to be regenerated every time a memo is archived, and a step
     that is done by hand is a step that will eventually be done by hand *wrongly* --
-    which is the whole of R012. So it is a command, not a habit.
+    which is the whole of that rule. So it is a command, not a habit.
     """
     text = ledger.read_text(encoding="utf-8")
     start, end = text.find(BEGIN_MARK), text.find(END_MARK)

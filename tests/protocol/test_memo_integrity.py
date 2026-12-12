@@ -205,7 +205,7 @@ def test_our_own_documents_satisfy_the_producer_obligation() -> None:
 
 
 def test_an_undated_observation_is_still_a_transcribed_digest(tmp_path: Path) -> None:
-    """Both directions on R030 §2's allowance, so the exception stays narrow.
+    """Both directions on the observation allowance, so the exception stays narrow.
 
     The date is the whole difference between an observation and a claim. Without it,
     `sha256 abc…` beside a table of producer claims reads as one more producer claim,
@@ -285,7 +285,7 @@ def test_the_footer_line_ends_the_file(tmp_path: Path) -> None:
         assert "after the footer" in result.detail
 
     # At MOST one terminating LF: a missing final LF is TOLERATED (ratified on the
-    # forensics channel, relayed in R014 section 3). Delivery's first pass required
+    # forensics channel). Delivery's first pass required
     # the LF -- stricter than the rule, the opposite error to the permissive one it
     # had just fixed. Tightening is not automatically conforming.
     missing_lf = tmp_path / "no_lf.md"
@@ -306,7 +306,7 @@ docstring explaining the hazard. It fired on `scripts/gate.py`, the tool built t
 prevent exactly this trap, for describing it. The test's own docstring already said
 *"only command-position uses count"*; the regex did not implement that.
 
-Same root as R048's law from the other side: **a name that outruns its check is false
+Same root as an earlier law, from the other side: **a name that outruns its check is false
 comfort, and a check that outruns its name is a false alarm.** Both are the name and
 the behaviour disagreeing. Command position — line start, or after a shell separator —
 is what the docstring always claimed and now what the code does, so a real invocation
