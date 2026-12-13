@@ -88,7 +88,9 @@ GATES: tuple[Gate, ...] = (
         r"Success: no issues found in [1-9]\d* source files",
         "mypy",
     ),
-    Gate("tests", (_PY, "-m", "pytest", "-q"), r"[1-9]\d* passed", "pytest"),
+    # `--tb=long`: every frame of a failing test's traceback in full, so the log of a red
+    # run says why each test failed. Captured output is printed per failing test already.
+    Gate("tests", (_PY, "-m", "pytest", "-q", "--tb=long"), r"[1-9]\d* passed", "pytest"),
     Gate(
         "shipped_text",
         (_PY, "-m", "scripts.check_shipped_text", "--skip-build"),
@@ -379,6 +381,14 @@ def run(gate: Gate, *, echo: bool = True) -> bool:
                 "this is the shape of `python3` printing 'Python was not found' and "
                 "exiting 0."
             )
+        if not ok:
+            # A failing stage's whole output, not just its tail: the tail of a red pytest
+            # run is its summary line, which names a failing test but not why it failed,
+            # and a failure that does not reproduce on a rerun can then never be explained.
+            print(f"  --- {gate.name}: whole output (the stage failed) ---")
+            for line in output.splitlines():
+                print(f"  | {line}")
+            print(f"  --- end of {gate.name} output ---")
     return ok
 
 

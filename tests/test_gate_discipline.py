@@ -398,3 +398,60 @@ def test_the_summary_prints_each_tests_stage_count(capsys: pytest.CaptureFixture
     assert gate.run(probe) is True
     assert "  count        12 passed, 1 skipped in 0.50s" in capsys.readouterr().out
     assert gate.COUNTS["probe"] == "12 passed, 1 skipped in 0.50s"
+
+
+# --- A red run says why -------------------------------------------------------------
+
+
+def test_a_failing_stage_prints_its_whole_output_not_only_the_tail(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A red tests stage once logged only `1 failed, 3395 passed`: the name of a failing
+    test with no traceback, for a failure that did not come back on a rerun. Every line a
+    failing stage printed is kept in the log, the reason far above the summary included."""
+    script = (
+        "print('E   AssertionError: the reason, far above the tail')\n"
+        "for i in range(40): print(f'filler line {i}')\n"
+        "print('= 1 failed, 2 passed in 0.10s =')\n"
+        "raise SystemExit(1)\n"
+    )
+    red = gate.Gate(
+        name="red",
+        command=(sys.executable, "-c", script),
+        expect=r"[1-9]\d* passed",
+        distribution="pytest",
+    )
+    assert gate.run(red) is False
+    out = capsys.readouterr().out
+    assert "  | E   AssertionError: the reason, far above the tail" in out
+    assert all(f"  | filler line {i}" in out for i in range(40))
+
+
+def test_the_tests_stage_prints_every_frame_of_a_failing_tests_traceback(tmp_path: Path) -> None:
+    """Run with the tests stage's own options, a failure in a helper two calls deep shows
+    that helper's whole source, not pytest's one-line short form for middle frames."""
+    probe = tmp_path / "test_probe_deep.py"
+    probe.write_text(
+        "def _inner() -> None:\n"
+        "    assert False, 'innermost'\n"
+        "\n"
+        "def _middle() -> None:\n"
+        "    marker_in_the_middle_frame = 1\n"
+        "    _inner()\n"
+        "\n"
+        "def test_deep() -> None:\n"
+        "    _middle()\n",
+        encoding="utf-8",
+    )
+    tests_stage = next(g for g in gate.GATES if g.name == "tests")
+    completed = subprocess.run(  # noqa: S603 - the declared argv plus a probe path
+        [*tests_stage.command, str(probe), "-p", "no:cacheprovider"],
+        capture_output=True,
+        text=True,
+        shell=False,
+        check=False,
+        cwd=tmp_path,
+    )
+    output = completed.stdout + completed.stderr
+    assert "1 failed" in output, output
+    assert "marker_in_the_middle_frame = 1" in output
