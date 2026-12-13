@@ -79,6 +79,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
+from onedoor.asgi_body import install_drain_unread_body
 from onedoor.growth import admin as growth_admin
 from onedoor.growth import answers as growth_answers
 from onedoor.growth import gate as growth_gate
@@ -1344,4 +1345,7 @@ def create_app(
             body = growth_gate.graph_view(state.conn, workflow)
         return JSONResponse(status_code=200, content=body)
 
+    # Outermost: an early answer goes out only once the request's body is read (or
+    # found over the limit), so a client never loses it to a reset (onedoor.asgi_body).
+    install_drain_unread_body(app)
     return app

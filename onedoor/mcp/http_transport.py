@@ -51,6 +51,7 @@ import uvicorn
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
+from onedoor.asgi_body import install_drain_unread_body
 from onedoor.guardrail.audit import dumps_json_value
 from onedoor.mcp.proxy import Proxy
 
@@ -118,6 +119,9 @@ def create_app(
             return Response(status_code=202)
         return Response(content=dumps_json_value(resp), media_type="application/json")
 
+    # Outermost: an early answer goes out only once the request's body is read (or
+    # found over the limit), so a client never loses it to a reset (onedoor.asgi_body).
+    install_drain_unread_body(app)
     return app
 
 

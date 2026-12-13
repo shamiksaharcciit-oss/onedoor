@@ -96,6 +96,15 @@ owner and how to clear a stale lock by hand; the gate never removes or takes
 over a lock it did not create. Contributor tooling only, not part of the
 installed package.
 
+Each of onedoor's HTTP apps (the decision service, the MCP gateway, the Studio
+and `onedoor ui`) now reads what is left of a request's body, up to 2 MiB,
+before an answer it gives without having read it: a refusal, a redirect to sign
+in, a 404 or a 405. Answering first and closing on the unread body could make
+the connection reset on Windows, and a client then lost the answer. Past 2 MiB,
+or if the rest of the body does not arrive within 30 seconds, the answer goes
+out unchanged with `Connection: close`. A route that reads its own body is
+untouched and has no new size limit.
+
 ## 0.14.0 — 2026-12-10
 
 ### Breaking: read-only (tier 0) policies now honour `dry_run`

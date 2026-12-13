@@ -445,6 +445,8 @@ def create_app(state: StudioState) -> Any:
     try:
         from fastapi import FastAPI, HTTPException
         from fastapi.responses import HTMLResponse, RedirectResponse, Response
+
+        from onedoor.asgi_body import install_drain_unread_body
     except ImportError as exc:  # pragma: no cover - exercised by the extra being absent
         raise RuntimeError(
             "the Studio server needs FastAPI: install `onedoor[studio]`. The canvas has "
@@ -1648,6 +1650,9 @@ def create_app(state: StudioState) -> Any:
         # what the digest covers. Corrections annotate evidence; they do not rewrite it.
         return {**outcome.receipt.sealed(), "deprecation": api.LEGACY_DEPRECATION}
 
+    # Outermost: an early answer goes out only once the request's body is read (or
+    # found over the limit), so a client never loses it to a reset (onedoor.asgi_body).
+    install_drain_unread_body(app)
     return app
 
 
