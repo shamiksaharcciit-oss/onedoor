@@ -455,3 +455,50 @@ def test_the_tests_stage_prints_every_frame_of_a_failing_tests_traceback(tmp_pat
     output = completed.stdout + completed.stderr
     assert "1 failed" in output, output
     assert "marker_in_the_middle_frame = 1" in output
+
+
+# --- a slow run can be compared test by test ------------------------------------------------
+
+
+def test_a_passing_stage_keeps_its_slowest_tests_in_the_log(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A passing stage logs only its tail, but its slowest tests are kept: a tests stage
+    that ran 49 and then 57 minutes could not be compared with the 30-minute ones before."""
+    script = (
+        "print('...')\n"
+        "print('============================= slowest 25 durations =============================')\n"
+        "print('12.50s call     tests/test_a.py::test_slow_one')\n"
+        "print('3.25s setup    tests/test_b.py::test_slow_two')\n"
+        "print('(23 durations < 0.005s hidden.  Use -vv to show these durations.)')\n"
+        "for i in range(10): print(f'filler {i}')\n"
+        "print('= 2 passed in 15.80s =')\n"
+    )
+    green = gate.Gate(
+        name="green",
+        command=(sys.executable, "-c", script),
+        expect=r"[1-9]\d* passed",
+        distribution="pytest",
+    )
+    assert gate.run(green) is True
+    out = capsys.readouterr().out
+    assert "  | 12.50s call     tests/test_a.py::test_slow_one" in out
+    assert "  | 3.25s setup    tests/test_b.py::test_slow_two" in out
+    assert "  | filler 0" not in out, "only the durations block, not the whole output"
+
+
+def test_the_tests_stage_asks_pytest_for_its_twenty_five_slowest(tmp_path: Path) -> None:
+    probe = tmp_path / "test_probe_fast.py"
+    probe.write_text("def test_ok() -> None:\n    assert True\n", encoding="utf-8")
+    tests_stage = next(g for g in gate.GATES if g.name == "tests")
+    completed = subprocess.run(  # noqa: S603 - the declared argv plus a probe path
+        [*tests_stage.command, str(probe), "-p", "no:cacheprovider"],
+        capture_output=True,
+        text=True,
+        shell=False,
+        check=False,
+        cwd=tmp_path,
+    )
+    output = completed.stdout + completed.stderr
+    assert "1 passed" in output, output
+    assert "slowest 25 durations" in output, output

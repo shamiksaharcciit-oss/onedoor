@@ -90,7 +90,14 @@ GATES: tuple[Gate, ...] = (
     ),
     # `--tb=long`: every frame of a failing test's traceback in full, so the log of a red
     # run says why each test failed. Captured output is printed per failing test already.
-    Gate("tests", (_PY, "-m", "pytest", "-q", "--tb=long"), r"[1-9]\d* passed", "pytest"),
+    # `--durations=25`: the 25 slowest tests, kept in the log on a pass too (`run`), so a
+    # slow run can be compared test by test with the one before it.
+    Gate(
+        "tests",
+        (_PY, "-m", "pytest", "-q", "--tb=long", "--durations=25"),
+        r"[1-9]\d* passed",
+        "pytest",
+    ),
     Gate(
         "shipped_text",
         (_PY, "-m", "scripts.check_shipped_text", "--skip-build"),
@@ -389,7 +396,37 @@ def run(gate: Gate, *, echo: bool = True) -> bool:
             for line in output.splitlines():
                 print(f"  | {line}")
             print(f"  --- end of {gate.name} output ---")
+        else:
+            block = durations_block(output)
+            if block:
+                print(f"  --- {gate.name}: slowest tests ---")
+                for line in block:
+                    print(f"  | {line}")
+                print(f"  --- end of {gate.name} slowest tests ---")
     return ok
+
+
+def durations_block(output: str) -> list[str]:
+    """pytest's `slowest N durations` section: its header, each duration line
+    (`12.50s call     tests/...`) and its note on the hidden ones, and nothing after. Kept
+    in the log of a passing stage, whose output is otherwise cut to its tail. Under `-q`
+    the summary that follows has no `=` rule, so the section ends at the first line that
+    is not one of these. Empty if pytest printed none."""
+    lines = output.splitlines()
+    start = next(
+        (i for i, line in enumerate(lines) if "slowest" in line and "durations" in line), None
+    )
+    if start is None:
+        return []
+    block = [lines[start]]
+    for line in lines[start + 1 :]:
+        if not (_DURATION_LINE.match(line) or line.startswith("(")):
+            break
+        block.append(line)
+    return block
+
+
+_DURATION_LINE = re.compile(r"^\d+(\.\d+)?s (call|setup|teardown)\s")
 
 
 def main(argv: list[str] | None = None) -> int:
