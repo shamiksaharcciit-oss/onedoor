@@ -64,6 +64,21 @@ an admin clears it with `python -m onedoor.growth clear-stop`.
 `ONEDOOR_GROWTH_SYNC_SECONDS` sets how often uploads run (default 5; 0 turns
 them off, and then no permit is ever reported as acting).
 
+A confirm-tier growth request goes to a person through the console: it is
+written as a propose carrying the request, its grounds and its evidence, and is
+refused without them. onedoor asks the console for each open request and writes
+a person's yes after re-running the format's checks against the graph as it
+stands: a permit, or a deny with the failing check's code when the graph moved
+since the request. The answer names the console's whole approver string as its
+ratifier. A permitted promote is followed, in the same transaction, by the route
+from root that puts the node live. A no, a withdrawal, or a request closed
+unwritten writes nothing and reads `closed` with the console's state; a state
+the contract does not list writes nothing and is read again; the console not
+knowing a request its copy holds stops the workflow. `POST
+/v1/growth/{workflow}/requests/{id}/withdraw` lets the requester, and only the
+requester, withdraw its own request, and `GET /v1/growth/{workflow}/graph` gives
+the live graph, its open requests and the workflow's state.
+
 ### Changed
 
 Earlier notes use 'audited by use' and 'independent checker/implementation' for
