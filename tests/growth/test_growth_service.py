@@ -639,3 +639,86 @@ def test_the_record_still_replays_after_all_of_this(dep: Deployment) -> None:
     assert checker.replay(fixture, catalogue)["outcome"] == "ok"
     assert json.dumps(fixture)  # exportable as is
     shutil.rmtree(dep.db.parent / "nothing", ignore_errors=True)
+
+
+# --- a node key on /v1/report (interface 0.3 §5) ----------------------------------------
+# "A node key may report on /v1/report the outcome of an intent it was permitted, and
+# nothing else; the report writes nothing to the growth record."
+
+
+def _reverse(dep: Deployment, node: str, prior_status: str = "quarantine") -> None:
+    """Reverse a node directly in the record, standing in for a console answer."""
+    workflow = admin.load_workflow(dep.conn, "ingest")
+    inputs = record.Inputs.from_replay_inputs(workflow.replay_inputs)
+    state = record.replay(record.events(dep.conn, "ingest"), inputs)
+    assert isinstance(state, checker.Replay)
+    position, chain = record.tip(dep.conn, "ingest")
+    event = admin._event(
+        state=state,
+        chain=chain,
+        event_id=admin.event_id_for("ingest", position),
+        kind="reverse",
+        rule_id="R-remove",
+        rule=workflow.rules["R-remove"],
+        ratifier="principal:console:test:p1",
+        policy_version="v",
+        payload={"node_id": node, "prior_status": prior_status},
+    )
+    record.append(dep.conn, "ingest", event, inputs)
+
+
+def _report(dep: Deployment, key: str, intent: int) -> Any:
+    return dep.client.post(
+        "/v1/report", json={"intent_audit_id": intent, "outcome": "success"}, headers=_h(key)
+    )
+
+
+def _permitted_write(dep: Deployment, key: str | None, node: str | None) -> int:
+    """A permit awaiting its report: a tier-1 write. (A tier-0 read is run at once, as
+    `executed`, and leaves nothing pending to report on.)"""
+    reply = _decide(dep, key or dep.govern, "chunk.write", node)
+    assert reply.get("decision") == "permitted", reply
+    assert isinstance(reply.get("intent_audit_id"), int), reply
+    return int(reply["intent_audit_id"])
+
+
+def _live_node_with_key(dep: Deployment) -> tuple[str, str]:
+    node, key = _node_with_key(dep)
+    _promote(dep, node)
+    return node, key
+
+
+def test_a_node_key_reports_the_outcome_of_its_own_permitted_intent(dep: Deployment) -> None:
+    node, key = _live_node_with_key(dep)
+    intent = _permitted_write(dep, key, node)
+    assert _report(dep, key, intent).status_code == 200
+
+
+def test_a_report_on_a_nodes_intent_from_any_other_key_is_refused(dep: Deployment) -> None:
+    node, key = _live_node_with_key(dep)
+    _other_node, other_key = _live_node_with_key(dep)
+    intent = _permitted_write(dep, key, node)
+    for stranger in (other_key, dep.govern):
+        refused = _report(dep, stranger, intent)
+        assert refused.status_code == 404, refused.text
+    assert _report(dep, key, intent).status_code == 200, "still open for its own key"
+
+
+def test_an_accepted_report_writes_nothing_to_the_growth_record(dep: Deployment) -> None:
+    node, key = _live_node_with_key(dep)
+    intent = _permitted_write(dep, key, node)
+    before = dep.events()
+    assert _report(dep, key, intent).status_code == 200
+    assert dep.events() == before
+
+
+def test_a_node_reversed_after_its_permit_still_reports_that_intent_and_nothing_else(
+    dep: Deployment,
+) -> None:
+    node, key = _live_node_with_key(dep)
+    intent = _permitted_write(dep, key, node)
+    others = _permitted_write(dep, None, None)
+    _reverse(dep, node, prior_status="live")
+    assert _decide(dep, key, "chunk.write", node)["reason"] == "growth_node_reversed"
+    assert _report(dep, key, others).status_code == 404
+    assert _report(dep, key, intent).status_code == 200
