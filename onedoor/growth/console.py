@@ -145,15 +145,11 @@ def _anchor_shape(body: Any) -> bool:
     )
 
 
-_REQUEST_STATES = ("waiting", "yes", "no", "withdrawn", "not_written", "written", "unknown")
-
-
 def _request_shape(body: Any) -> bool:
-    if not isinstance(body, dict) or body.get("state") not in _REQUEST_STATES:
-        return False
-    if body["state"] == "yes":
-        return isinstance(body.get("ratifier"), str) and isinstance(body.get("order"), int)
-    return True
+    """An object with a string `state`. Which states mean what -- including one the
+    contract does not list, which writes nothing and stops nothing -- is the caller's
+    (`onedoor.growth.answers.poll`), not a fault of the answer's shape."""
+    return isinstance(body, dict) and isinstance(body.get("state"), str)
 
 
 def _close_shape(body: Any) -> bool:

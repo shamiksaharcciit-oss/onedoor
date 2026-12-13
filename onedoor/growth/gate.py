@@ -176,6 +176,19 @@ def decide(
     position, chain = record.tip(conn, config.workflow)
     event_id = event_id_for(config.workflow, position)
     tier = "confirm" if body.get("escalate") == "confirm" else rule.tier
+    if tier == "confirm":
+        # A confirm-tier request goes to a person through the console, which registers it
+        # only when the propose carries the request (growth API 0.1.3, POST /events step 4).
+        # Without it the console would never know the request (interface 0.2 §2).
+        # Provisional: requiring all three fields is a reading of the contract that is not
+        # yet confirmed. If it reads otherwise, this block is the one place to change.
+        request_payload = body["payload"]
+        if not (
+            _text(request_payload.get("request"))
+            and _text(request_payload.get("request_grounds"))
+            and isinstance(request_payload.get("evidence"), dict)
+        ):
+            raise GrowthRefused(400, "bad_request")
     payload = dict(body["payload"])
     if kind == "spawn":
         payload["node_id"] = checker.node_id_for(event_id)
@@ -260,7 +273,33 @@ def answer(
     conn: sqlite3.Connection, workflow: str, event: dict[str, Any], position: int
 ) -> dict[str, Any]:
     """The 200 body for a decided event, as the interface's states define it. A spawn's
-    first `permitted` answer carries its node key, once; later ones say it was issued."""
+    first `permitted` answer carries its node key, once; later ones say it was issued.
+
+    A confirm-tier request answers for the person's answer once one is written (with both
+    events for a promote and its route), `closed` with the console's state for a no, a
+    withdrawal or a request closed unwritten, `waiting_for_console` while the console's
+    last answer was one the contract does not list, and `waiting` otherwise."""
+    from onedoor.growth import answers as growth_answers
+
+    if growth_answers.is_confirm_request(event):
+        written = growth_answers.answers_to(conn, workflow, event["event_id"])
+        if written:
+            first, first_position = written[0]
+            answered = answer(conn, workflow, first, first_position)
+            answered["request_id"] = event["event_id"]
+            if len(written) > 1:
+                answered["events"] = [e for e, _p in written]
+            return answered
+        noted = growth_answers.console_state(conn, workflow, event["event_id"])
+        if noted is not None and noted["final"]:
+            return {
+                "state": "closed",
+                "request_id": event["event_id"],
+                "console_state": noted["console_state"],
+            }
+        if noted is not None and noted["console_state"] == "unrecognised":
+            return {"state": "waiting_for_console", "request_id": event["event_id"]}
+        return {"state": "waiting", "request_id": event["event_id"]}
     verdict = event["approval"]["verdict"]
     event_id = event["event_id"]
     if verdict == "deny":
@@ -339,3 +378,52 @@ def node_gate(
     if capability is None or capability not in json.loads(node["privilege_json"]):
         return "growth_privilege_exceeded"
     return None
+
+
+def graph_view(conn: sqlite3.Connection, workflow: str) -> dict[str, Any]:
+    """The live graph as oneLoop builds its topology from it (interface 0.2 §7): each
+    node's id, type, status, privilege, its installed name (from its spawn's
+    `payload.installed`) and the class it specialises (`payload.specialises`); the open
+    confirm-tier requests; and the workflow's state."""
+    from onedoor.growth import answers as growth_answers
+
+    births: dict[str, dict[str, Any]] = {}
+    for row in conn.execute(
+        "SELECT event_json FROM growth_events WHERE workflow=? AND kind='spawn' AND verdict='permit'",
+        (workflow,),
+    ):
+        event = json.loads(row["event_json"])
+        births[event["payload"]["node_id"]] = event["payload"]
+    nodes = []
+    for row in conn.execute(
+        "SELECT node_id, node_type, status, privilege_json FROM growth_nodes WHERE workflow=? "
+        "ORDER BY node_id",
+        (workflow,),
+    ):
+        birth = births.get(row["node_id"], {})
+        node: dict[str, Any] = {
+            "node_id": row["node_id"],
+            "node_type": row["node_type"],
+            "status": row["status"],
+            "privilege": json.loads(row["privilege_json"]),
+        }
+        if "installed" in birth:
+            node["installed"] = birth["installed"]
+        if "specialises" in birth:
+            node["specialises"] = birth["specialises"]
+        nodes.append(node)
+    open_requests = [
+        {
+            "request_id": event["event_id"],
+            "kind": event["kind"],
+            "node_id": event["payload"].get("node_id"),
+            "request_grounds": event["payload"].get("request_grounds"),
+        }
+        for event, _position in growth_answers.open_requests(conn, workflow)
+    ]
+    state_row = workflow_state(conn, workflow)
+    return {
+        "nodes": nodes,
+        "open_requests": open_requests,
+        "state": "normal" if state_row is None else state_row["state"],
+    }

@@ -158,6 +158,9 @@ def _h(key: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {key}"}
 
 
+REQUEST = {"request": "grow:pdf", "request_grounds": "handbook-2", "evidence": {"class": "pdf"}}
+
+
 def _spawn(**over: Any) -> dict[str, Any]:
     body: dict[str, Any] = {
         "kind": "spawn",
@@ -470,12 +473,14 @@ def test_a_requester_who_writes_the_measurement_is_refused_below_confirm(dep: De
     metrics = dep.named_key("ops-metrics")
     resp = dep.grow(metrics)
     assert resp.json()["code"] == "condition_farmable"
-    escalated = dep.grow(metrics, escalate="confirm").json()
+    escalated = dep.grow(
+        metrics, escalate="confirm", payload={**_spawn()["payload"], **REQUEST}
+    ).json()
     assert escalated["state"] == "waiting", "at confirm a person decides instead"
 
 
 def test_escalation_writes_a_confirm_tier_propose(dep: Deployment) -> None:
-    resp = dep.grow(escalate="confirm").json()
+    resp = dep.grow(escalate="confirm", payload={**_spawn()["payload"], **REQUEST}).json()
     assert resp == {"state": "waiting", "request_id": "ingest-000000"}
     event = dep.events()[0]
     assert (event["approval"]["tier"], event["approval"]["verdict"]) == ("confirm", "propose")
@@ -503,7 +508,10 @@ def test_person_grow_writes_a_confirm_propose(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     dep = Deployment(tmp_path, monkeypatch, grow="person")
-    assert dep.grow().json() == {"state": "waiting", "request_id": "ingest-000000"}
+    assert dep.grow(payload={**_spawn()["payload"], **REQUEST}).json() == {
+        "state": "waiting",
+        "request_id": "ingest-000000",
+    }
 
 
 # --- a grown node through /v1/decide -----------------------------------------------------------
@@ -626,7 +634,7 @@ def test_ingest_with_tools_as_privileges_cannot_run_in_shadow(
 
 def test_the_record_still_replays_after_all_of_this(dep: Deployment) -> None:
     _node_with_key(dep)
-    dep.grow(escalate="confirm")
+    dep.grow(escalate="confirm", payload={**_spawn()["payload"], **REQUEST})
     fixture, catalogue = admin.export(dep.conn, "ingest")
     assert checker.replay(fixture, catalogue)["outcome"] == "ok"
     assert json.dumps(fixture)  # exportable as is

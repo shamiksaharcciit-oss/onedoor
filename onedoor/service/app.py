@@ -80,6 +80,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
 from onedoor.growth import admin as growth_admin
+from onedoor.growth import answers as growth_answers
 from onedoor.growth import gate as growth_gate
 from onedoor.growth import sync as growth_sync
 from onedoor.growth.console import ConsoleClient
@@ -1176,7 +1177,10 @@ def create_app(
                 try:
                     with state.lock:
                         config = growth_admin.load_workflow(state.conn, name)
-                    growth_sync.sync(name, ConsoleClient(name, config.console), _with_store)
+                    client = ConsoleClient(name, config.console)
+                    growth_sync.sync(name, client, _with_store)
+                    growth_answers.poll(config, client, _with_store)
+                    growth_sync.sync(name, client, _with_store)  # the answers just written
                 except Exception:  # noqa: BLE001 - logged; the next round retries
                     log.exception("growth sync for workflow %r failed this round", name)
             threading.Event().wait(seconds)
@@ -1276,5 +1280,68 @@ def create_app(
             event, position = found
             reply = growth_gate.answer(state.conn, workflow, event, position)
         return JSONResponse(status_code=200, content=reply)
+
+    @app.post("/v1/growth/{workflow}/requests/{request_id}/withdraw", response_model=None)
+    async def growth_withdraw(
+        workflow: str,
+        request_id: str,
+        request: Request,
+        authorization: str | None = Header(default=None),
+    ) -> JSONResponse:
+        """Only the request's own requester may withdraw it; any other key gets the same
+        answer as for a workflow it cannot use. The console closes it; nothing is written
+        to the record."""
+        raw = await request.body()
+        with state.lock:
+            caller = _growth_caller(workflow, authorization)
+            if isinstance(caller, JSONResponse):
+                return caller
+            name, config = caller
+            found = growth_gate.find(state.conn, workflow, request_id)
+            if (
+                found is None
+                or not growth_answers.is_confirm_request(found[0])
+                or found[0]["requester"] != name
+            ):
+                return _growth_refuse(workflow, name, 403, "workflow_not_allowed")
+            try:
+                reason = json.loads(raw or b"{}").get("reason")
+            except (ValueError, AttributeError):
+                reason = None
+            if not isinstance(reason, str) or not reason.strip():
+                return _growth_refuse(workflow, name, 400, "bad_request")
+        closed = await run_in_threadpool(
+            ConsoleClient(workflow, config.console).close, request_id, reason[:500]
+        )
+        if closed.kind == "outage":
+            with state.lock:
+                growth_sync.set_state(state.conn, workflow, "reduced")
+                return _growth_refuse(workflow, name, 409, "growth_reduced_mode")
+        if closed.kind == "stopped":
+            with state.lock:
+                growth_sync.set_state(state.conn, workflow, "stopped", reason=closed.reason)
+                return _growth_refuse(workflow, name, 409, "growth_stopped")
+        console_state = str(closed.body.get("state"))
+        with state.lock:
+            if console_state in growth_answers.FINAL_STATES:
+                growth_answers.note_state(
+                    state.conn, workflow, request_id, console_state, final=True
+                )
+            event, position = growth_gate.find(state.conn, workflow, request_id) or found
+            reply = growth_gate.answer(state.conn, workflow, event, position)
+        return JSONResponse(status_code=200, content=reply)
+
+    @app.get("/v1/growth/{workflow}/graph", response_model=None)
+    def growth_graph(
+        workflow: str, authorization: str | None = Header(default=None)
+    ) -> JSONResponse:
+        """oneLoop's start-up view (interface 0.2 §7): the live graph, the open requests
+        and the workflow's state. Read-only; a requester key of the workflow only."""
+        with state.lock:
+            caller = _growth_caller(workflow, authorization)
+            if isinstance(caller, JSONResponse):
+                return caller
+            body = growth_gate.graph_view(state.conn, workflow)
+        return JSONResponse(status_code=200, content=body)
 
     return app
