@@ -21,6 +21,13 @@ owner and how to clear a stale lock by hand; the gate never removes or takes
 over a lock it did not create. Contributor tooling only, not part of the
 installed package.
 
+### Deprecated
+
+`python -m onedoor.studio` is deprecated. It serves the Studio without sign-in:
+its requests carry no session, and the Studio answers them without the sign-in
+and role checks `onedoor ui` applies. Use `onedoor ui`, which serves the Studio
+behind sign-in. `python -m onedoor.studio` is retired in 0.16.
+
 ## 0.14.0 — 2026-12-10
 
 ### Breaking: read-only (tier 0) policies now honour `dry_run`
