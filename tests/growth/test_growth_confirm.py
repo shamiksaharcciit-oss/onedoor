@@ -482,6 +482,7 @@ class Service:
         )
         self.govern = store.insert_new_key(role="decide", label="g", principal="ingest-govern")[1]
         self.other = store.insert_new_key(role="decide", label="o", principal="other-service")[1]
+        self.unlisted = store.insert_new_key(role="decide", label="u", principal="not-listed")[1]
 
     def h(self, key: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {key}"}
@@ -512,6 +513,24 @@ def test_withdrawing_reads_closed_withdrawn_and_only_the_requester_may(
         "request_id": request_id,
         "console_state": "withdrawn",
     }
+
+
+def test_a_named_key_not_among_the_requesters_is_refused_on_get_withdraw_and_graph(
+    s: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Interface 0.2 §3 and §4: a key not in the workflow's requesters gets 403
+    workflow_not_allowed on every growth route, and changes nothing. GET and the graph
+    carry the check on their own; withdraw is also refused by its requester-only rule."""
+    svc = Service(s, monkeypatch)
+    request_id = svc.ask(_spawn())["request_id"]
+    path = f"/v1/growth/ingest/requests/{request_id}"
+    for resp in (
+        svc.client.get(path, headers=svc.h(svc.unlisted)),
+        svc.withdraw(request_id, svc.unlisted),
+        svc.client.get("/v1/growth/ingest/graph", headers=svc.h(svc.unlisted)),
+    ):
+        assert (resp.status_code, resp.json()) == (403, {"reason": "workflow_not_allowed"})
+    assert svc.client.get(path, headers=svc.h(svc.govern)).json()["state"] == "waiting"
 
 
 def test_a_yes_then_a_close_reads_closed_not_written(
