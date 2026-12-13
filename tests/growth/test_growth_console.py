@@ -264,6 +264,26 @@ def test_a_refusal_from_the_copy_stops_the_workflow(setup: Setup) -> None:
     assert "refused_from_copy" in setup.state()["stopped_reason"]
 
 
+def test_a_faulted_route_reads_the_whole_body_before_answering(
+    standin: StandIn, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stand-in reads a request's whole body before it answers, faults included, as a
+    server must. Answering first and closing on the unread body made Windows reset the
+    connection, and the client then read an outage where the stand-in had answered 409:
+    the likely cause of one failure of the refusal test above in a full run. Twenty large
+    uploads to a faulted route all get their 409."""
+    monkeypatch.setenv("ONEDOOR_TEST_CONSOLE_TOKEN", TOKEN)
+    client = ConsoleClient(
+        "ingest", ConsoleConfig(url=standin.url, token_env="ONEDOOR_TEST_CONSOLE_TOKEN")
+    )
+    standin.faults["events"] = Fault(
+        409, b'{"error": "refused_from_copy", "event_id": "x", "reason": "r"}'
+    )
+    anchor = {"events": 1, "last_event_id": "e", "chain": "c"}
+    answers = [client.send(anchor, [{"event_id": "e", "pad": "x" * 1_000_000}]) for _ in range(20)]
+    assert [(a.kind, a.status) for a in answers] == [("stopped", 409)] * 20
+
+
 def test_a_timeout_is_reduced_mode(setup: Setup, monkeypatch: pytest.MonkeyPatch) -> None:
     setup.install()
     monkeypatch.setattr(console, "TIMEOUT_SECONDS", 0.3)

@@ -213,6 +213,12 @@ def _handler(standin: StandIn) -> type[BaseHTTPRequestHandler]:
             self.wfile.write(body)
 
         def _route(self, method: str) -> None:
+            # The whole body is read first, before any answer, refusals and faults
+            # included, as a server must. One that answers and closes with the body still
+            # unread makes Windows reset the connection, and the client can lose the answer:
+            # it read an outage where this stand-in had answered 409.
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length) if length else b""
             parts = self.path.strip("/").split("/")
             # v1 / growth / <workflow> / <endpoint ...>
             if len(parts) < 4 or parts[:2] != ["v1", "growth"]:
@@ -233,10 +239,8 @@ def _handler(standin: StandIn) -> type[BaseHTTPRequestHandler]:
                 return self._send(404, b'{"error": "unknown_workflow"}')
             if self.headers.get("Authorization") != f"Bearer {wf.token}":
                 return self._send(401, b'{"error": "unauthorized"}')
-            length = int(self.headers.get("Content-Length") or 0)
             if length > 2 * 1024 * 1024:
                 return self._send(413, b'{"error": "too_large"}')
-            raw = self.rfile.read(length) if length else b""
             if name == "anchor" and method == "GET":
                 return self._send(200, json.dumps({"anchor": wf.anchor()}).encode())
             if name == "events" and method == "POST":
