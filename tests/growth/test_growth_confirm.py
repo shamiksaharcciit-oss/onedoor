@@ -327,12 +327,36 @@ def test_a_request_outside_the_anchor_is_not_asked_about(s: Setup) -> None:
     assert s.reply(request_id)["state"] == "waiting"
 
 
-def test_a_confirm_request_without_its_request_fields_is_refused(s: Setup) -> None:
+_ABSENT = object()
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        pytest.param("request", _ABSENT, id="request-missing"),
+        pytest.param("request_grounds", _ABSENT, id="grounds-missing"),
+        pytest.param("evidence", _ABSENT, id="evidence-missing"),
+        pytest.param("evidence", {}, id="evidence-empty"),
+        pytest.param("evidence", "handbook-2", id="evidence-a-string"),
+        pytest.param("evidence", ["handbook-2"], id="evidence-a-list"),
+    ],
+)
+def test_a_confirm_request_without_its_request_fields_is_refused(
+    s: Setup, monkeypatch: pytest.MonkeyPatch, field: str, value: object
+) -> None:
+    """A confirm-tier propose carries the request, its grounds and a non-empty evidence
+    object, since the person at the console decides from them; without any of them it is
+    refused 400 bad_request and nothing is written."""
+    svc = Service(s, monkeypatch)
     body = _spawn()
-    del body["payload"]["request_grounds"]
-    with pytest.raises(gate.GrowthRefused) as refused:
-        s.decide(body)
-    assert (refused.value.status, refused.value.reason) == (400, "bad_request")
+    if value is _ABSENT:
+        del body["payload"][field]
+    else:
+        body["payload"][field] = value
+    before = len(record.events(s.conn, "ingest"))
+    resp = svc.client.post("/v1/growth/ingest/decide", json=body, headers=svc.h(svc.govern))
+    assert (resp.status_code, resp.json()) == (400, {"reason": "bad_request"})
+    assert len(record.events(s.conn, "ingest")) == before
 
 
 # --- the graph (§7) -------------------------------------------------------------------------------

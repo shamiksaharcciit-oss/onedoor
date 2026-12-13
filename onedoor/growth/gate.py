@@ -178,15 +178,18 @@ def decide(
     tier = "confirm" if body.get("escalate") == "confirm" else rule.tier
     if tier == "confirm":
         # A confirm-tier request goes to a person through the console, which registers it
-        # only when the propose carries the request (growth API 0.1.3, POST /events step 4).
-        # Without it the console would never know the request (interface 0.2 §2).
-        # Provisional: requiring all three fields is a reading of the contract that is not
-        # yet confirmed. If it reads otherwise, this block is the one place to change.
+        # only when the propose carries the request (growth API 0.1.3, POST /events step 4),
+        # and the person decides from its grounds and evidence. So a confirm-tier propose
+        # must carry `request`, `request_grounds` and a non-empty `evidence` object, or it
+        # is refused 400 bad_request with nothing written (interface 0.2 §2). The evidence
+        # keys the API lists per kind are not checked in 0.15.
         request_payload = body["payload"]
+        evidence = request_payload.get("evidence")
         if not (
             _text(request_payload.get("request"))
             and _text(request_payload.get("request_grounds"))
-            and isinstance(request_payload.get("evidence"), dict)
+            and isinstance(evidence, dict)
+            and len(evidence) > 0
         ):
             raise GrowthRefused(400, "bad_request")
     payload = dict(body["payload"])
