@@ -74,12 +74,15 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
 from onedoor.growth import admin as growth_admin
 from onedoor.growth import gate as growth_gate
+from onedoor.growth import sync as growth_sync
+from onedoor.growth.console import ConsoleClient
 from onedoor.guardrail import approval_link, approvals, audit, killswitch, policy_loader
 from onedoor.guardrail import rebuild as rebuild_module
 from onedoor.guardrail.approval_link import LinkVerifyStatus, NotifyConfig
@@ -596,6 +599,16 @@ def _decide_reply(outcome: Any, state: EngineState) -> DecideReply:
         plan_consumed_count_after=d.plan_consumed_count_after,
         plan_consumed_amount_after=d.plan_consumed_amount_after,
     )
+
+
+def _growth_sync_seconds() -> float:
+    """`ONEDOOR_GROWTH_SYNC_SECONDS` (default 5): how often each growth workflow's record
+    is uploaded to its console. `0` turns uploads off entirely -- then no permit is ever
+    reported as acting, since none is ever held by a console."""
+    try:
+        return float(os.environ.get("ONEDOOR_GROWTH_SYNC_SECONDS", "5"))
+    except ValueError:
+        return 5.0
 
 
 def _growth_node_refusal(
@@ -1142,6 +1155,37 @@ def create_app(
 
     # --- onedoor 0.15: the growth gate --------------------------------------------------
 
+    def _with_store(fn: Callable[[Any], Any]) -> Any:
+        with state.lock:
+            return fn(state.conn)
+
+    def _growth_worker() -> None:
+        """Every few seconds: each growth workflow's record uploaded, and its state
+        towards the console kept (normal, reduced, stopped). Never raises; a failed round
+        is the next round's to retry."""
+        while True:
+            seconds = _growth_sync_seconds()
+            if seconds <= 0:
+                return
+            with state.lock:
+                names = [
+                    r["workflow"]
+                    for r in state.conn.execute("SELECT workflow FROM growth_policies")
+                ]
+            for name in names:
+                try:
+                    with state.lock:
+                        config = growth_admin.load_workflow(state.conn, name)
+                    growth_sync.sync(name, ConsoleClient(name, config.console), _with_store)
+                except Exception:  # noqa: BLE001 - logged; the next round retries
+                    log.exception("growth sync for workflow %r failed this round", name)
+            threading.Event().wait(seconds)
+
+    with state.lock:
+        has_growth = state.conn.execute("SELECT 1 FROM growth_policies LIMIT 1").fetchone()
+    if has_growth is not None and _growth_sync_seconds() > 0:
+        threading.Thread(target=_growth_worker, name="onedoor-growth-sync", daemon=True).start()
+
     def _growth_refuse(workflow: str, caller: str, status: int, reason: str) -> JSONResponse:
         """Refused before any check: logged, never written to the record."""
         state.conn.execute(
@@ -1208,6 +1252,13 @@ def create_app(
                 )
             except growth_gate.GrowthRefused as refused:
                 return _growth_refuse(workflow, name, refused.status, refused.reason)
+        if _growth_sync_seconds() > 0:
+            # One upload attempt now, the network call outside the lock, so a reachable
+            # console usually lets a permit be reported as acting in this same response.
+            await run_in_threadpool(
+                growth_sync.sync, workflow, ConsoleClient(workflow, config.console), _with_store
+            )
+        with state.lock:
             reply = growth_gate.answer(state.conn, workflow, decided.event, decided.position)
         return JSONResponse(status_code=200, content=reply)
 

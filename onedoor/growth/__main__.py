@@ -37,6 +37,11 @@ def main(
     install.add_argument("--db", required=True, help="the decision service's database")
     install.add_argument("--studio-db", required=True, help="the database holding the accounts")
     install.add_argument("--admin", required=True, help="the admin account running the command")
+    clear = commands.add_parser("clear-stop", help="clear a stopped workflow, once resolved")
+    clear.add_argument("--workflow", required=True)
+    clear.add_argument("--db", required=True, help="the decision service's database")
+    clear.add_argument("--studio-db", required=True, help="the database holding the accounts")
+    clear.add_argument("--admin", required=True, help="the admin account running the command")
     export = commands.add_parser("export", help="write a workflow's record in fixture shape")
     export.add_argument("--workflow", required=True)
     export.add_argument("--db", required=True)
@@ -72,6 +77,21 @@ def main(
         if version is None:
             print("refused: no policy version is recorded in this store", file=sys.stderr)
             return 1
+        if args.command == "clear-stop":
+            from onedoor.guardrail import killswitch
+
+            written = admin.clear_stop(
+                conn,
+                args.workflow,
+                admin_username=args.admin,
+                secret=keys.load_secret(args.db),
+                policy_version=version,
+                kill_switch=killswitch.is_engaged(conn),
+            )
+            print(f"cleared the stop on {args.workflow!r}")
+            for event_id in written:
+                print(f"  quarantined a grown node blocked while stopped: {event_id}")
+            return 0
         written = admin.install(
             conn,
             args.workflow,

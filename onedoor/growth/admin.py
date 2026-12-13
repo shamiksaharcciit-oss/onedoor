@@ -218,3 +218,85 @@ def export(conn: sqlite3.Connection, workflow: str) -> tuple[dict[str, Any], dic
         "events": record.events(conn, workflow),
     }
     return fixture, inputs.catalogue
+
+
+def clear_stop(
+    conn: sqlite3.Connection,
+    workflow: str,
+    *,
+    admin_username: str,
+    secret: bytes,
+    policy_version: str,
+    kill_switch: bool,
+) -> list[str]:
+    """Clear a workflow's stopped state, as an admin, after the cause is resolved.
+
+    If the kill switch is engaged now, the grown components it blocked while the workflow
+    was stopped are taken out of action in the record too: one `quarantine` event for each
+    live grown node (written by the admin, at `confirm`), listed in the return value. A
+    grown node already in quarantine needs none. Then the workflow is back to `normal`,
+    its anchor kept, and the next sync uploads what the console lacks. Refused (and
+    logged) if the workflow is not stopped. Returns the event ids written."""
+    actor = admin_principal(admin_username, secret)
+    row = conn.execute(
+        "SELECT state FROM growth_workflow_state WHERE workflow=?", (workflow,)
+    ).fetchone()
+    if row is None or row["state"] != "stopped":
+        _log(conn, workflow, "clear-stop", actor, "refused", "the workflow is not stopped")
+        raise GrowthAdminError(f"workflow {workflow!r} is not stopped")
+    config = load_workflow(conn, workflow)
+    inputs = record.Inputs.from_replay_inputs(config.replay_inputs)
+    written: list[str] = []
+    conn.execute("SAVEPOINT growth_clear_stop")
+    try:
+        if kill_switch:
+            live_grown = [
+                r["node_id"]
+                for r in conn.execute(
+                    "SELECT node_id FROM growth_nodes WHERE workflow=? AND status='live' "
+                    "AND birth_rule != 'R-install' ORDER BY node_id",
+                    (workflow,),
+                )
+            ]
+            for node_id in live_grown:
+                position, chain = record.tip(conn, workflow)
+                state = record.replay(record.events(conn, workflow), inputs)
+                if not isinstance(state, checker.Replay):
+                    raise GrowthAdminError(f"workflow {workflow!r}: the record does not replay")
+                event_id = event_id_for(workflow, position)
+                event = _event(
+                    state=state,
+                    chain=chain,
+                    event_id=event_id,
+                    kind="quarantine",
+                    rule_id="R-requalify",
+                    rule=config.rules["R-requalify"],
+                    ratifier=actor,
+                    policy_version=policy_version,
+                    payload={"node_id": node_id, "prior_status": "live"},
+                )
+                event["condition"]["value"] = "kill-switch-while-stopped"
+                event["condition"]["window"] = "clear-stop"
+                event["record"]["post_digest"] = state.digest_after(event)
+                record.append(conn, workflow, event, inputs)
+                written.append(event_id)
+        conn.execute(
+            "UPDATE growth_workflow_state SET state='normal', stopped_reason=NULL, updated_at=? "
+            "WHERE workflow=?",
+            (to_iso(now_utc()), workflow),
+        )
+        _log(
+            conn,
+            workflow,
+            "clear-stop",
+            actor,
+            "written",
+            f"stop cleared; quarantined while stopped: {', '.join(written) or 'none'}",
+        )
+    except BaseException:
+        conn.execute("ROLLBACK TO growth_clear_stop")
+        conn.execute("RELEASE growth_clear_stop")
+        _log(conn, workflow, "clear-stop", actor, "refused", "an event would not replay")
+        raise
+    conn.execute("RELEASE growth_clear_stop")
+    return written

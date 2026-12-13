@@ -51,6 +51,19 @@ and is refused, and audited, when its binding, its status in onedoor's own graph
 or its privilege does not allow the action: a quarantined node may only read, a
 reversed node may do nothing.
 
+Each growth workflow names its console: onedoor uploads the record to it, in
+parts of at most 100 events and 2 MiB, and requires the console's checked copy
+to agree with the record at every step. The bearer token is read from an
+environment variable or a file named in the policy, never from the policy
+itself, and is never stored. HTTPS is verified; plain HTTP is allowed only to
+127.0.0.1 or [::1]; redirects are never followed. When the console is
+unreachable or busy, the workflow is in reduced mode and only quarantine and
+reverse are decided; when it refuses the record, or answers anything the
+contract does not define, the workflow stops and nothing more is written until
+an admin clears it with `python -m onedoor.growth clear-stop`.
+`ONEDOOR_GROWTH_SYNC_SECONDS` sets how often uploads run (default 5; 0 turns
+them off, and then no permit is ever reported as acting).
+
 ### Changed
 
 Earlier notes use 'audited by use' and 'independent checker/implementation' for

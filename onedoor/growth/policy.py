@@ -34,6 +34,7 @@ import yaml
 
 from onedoor.growth import oneloop_policy
 from onedoor.growth.checker import TIERS
+from onedoor.growth.console import ConsoleConfig, ConsoleConfigError
 
 RULE_IDS = ("R-install", "R-grow", "R-promote", "R-remove", "R-requalify")
 EXAM_INSTRUMENT = "exam_pass_rate"
@@ -47,6 +48,7 @@ _WORKFLOW_KEYS = (
     "rules",
     "requesters",
     "capabilities",
+    "console",
 )
 _RULE_FIELDS = ("version", "production", "composition_check", "tier")
 
@@ -82,6 +84,10 @@ class WorkflowGrowth:
     """action type -> the capability it needs: what a grown node's privilege is checked
     against when it asks onedoor to decide an action. An unmapped action type, from a
     grown node, is refused."""
+    console: ConsoleConfig
+    """Where the workflow's record is uploaded and its confirm answers read: the console's
+    URL, and where its bearer token is (an environment variable or a file; never the token
+    itself, which is never in a policy file, a row, an export or a log line)."""
     oneloop_text: str
     """The oneLoop policy file's text, exactly as read: what the derivation came from."""
 
@@ -101,6 +107,16 @@ class WorkflowGrowth:
             "instruments": {k: list(v) for k, v in sorted(self.instruments.items())},
             "requesters": list(self.requesters),
             "capabilities": dict(sorted(self.capabilities.items())),
+            "console": {
+                k: v
+                for k, v in (
+                    ("url", self.console.url),
+                    ("token_env", self.console.token_env),
+                    ("token_file", self.console.token_file),
+                    ("ca_file", self.console.ca_file),
+                )
+                if v is not None
+            },
             "rules": {
                 k: {
                     "version": r.version,
@@ -233,8 +249,28 @@ def _build(workflow: str, raw: dict[str, Any], text: str) -> WorkflowGrowth:
         rules=_load_rules(f"{workflow}.rules", raw["rules"], policy),
         requesters=_load_requesters(f"{workflow}.requesters", raw["requesters"]),
         capabilities=_load_capabilities(f"{workflow}.capabilities", raw["capabilities"], policy),
+        console=_load_console(f"{workflow}.console", raw["console"]),
         oneloop_text=text,
     )
+
+
+def _load_console(key: str, raw: Any) -> ConsoleConfig:
+    allowed = {"url", "token_env", "token_file", "ca_file"}
+    if not isinstance(raw, dict) or not set(raw) <= allowed or "url" not in raw:
+        raise GrowthPolicyError(key, f"must be a mapping with url and some of {sorted(allowed)}")
+    if not all(_text(v) for v in raw.values()):
+        raise GrowthPolicyError(key, "every value must be a non-empty string")
+    config = ConsoleConfig(
+        url=raw["url"],
+        token_env=raw.get("token_env"),
+        token_file=raw.get("token_file"),
+        ca_file=raw.get("ca_file"),
+    )
+    try:
+        config.validate()
+    except ConsoleConfigError as bad:
+        raise GrowthPolicyError(key, str(bad)) from bad
+    return config
 
 
 def _load_requesters(key: str, raw: Any) -> tuple[str, ...]:
@@ -277,6 +313,7 @@ def from_config(config: dict[str, Any]) -> WorkflowGrowth:
         "rules": config["rules"],
         "requesters": config["requesters"],
         "capabilities": config["capabilities"],
+        "console": config["console"],
     }
     built = _build(workflow, raw, config["oneloop_policy_text"])
     if built.config() != config:

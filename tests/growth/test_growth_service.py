@@ -43,7 +43,13 @@ def _rules(grow_tier: str) -> dict[str, Any]:
     return {rule: {**RULE, "tier": tier} for rule, tier in tiers.items()}
 
 
-def _deployment(folder: Path, *, grow: str = "auto", tools_are_privileges: bool = False) -> Path:
+def _deployment(
+    folder: Path,
+    *,
+    grow: str = "auto",
+    tools_are_privileges: bool = False,
+    console_url: str = "http://127.0.0.1:9",
+) -> Path:
     text = (POLICIES / "ingest-growth.yaml").read_text(encoding="utf-8")
     if grow == "auto":
         text = text.replace(
@@ -88,6 +94,7 @@ def _deployment(folder: Path, *, grow: str = "auto", tools_are_privileges: bool 
                     "chunk.write": "write:chunks",
                     "vector.write": "write:vectors",
                 },
+                "console": {"url": console_url, "token_env": "ONEDOOR_TEST_CONSOLE_TOKEN"},
             }
         },
     }
@@ -99,6 +106,8 @@ def _deployment(folder: Path, *, grow: str = "auto", tools_are_privileges: bool 
 class Deployment:
     def __init__(self, folder: Path, monkeypatch: pytest.MonkeyPatch, **kw: Any) -> None:
         monkeypatch.setenv("ONEDOOR_DECIDE_KEYS", ENV_DECIDE)
+        # S4's tests stand the console in by setting the anchor by hand: no uploads.
+        monkeypatch.setenv("ONEDOOR_GROWTH_SYNC_SECONDS", "0")
         monkeypatch.delenv("ONEDOOR_ADMIN_KEYS", raising=False)
         self.db = folder / "svc.db"
         self.keys_db = folder / "keys.db"

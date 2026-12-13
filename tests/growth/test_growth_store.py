@@ -49,6 +49,7 @@ def _growth_section() -> dict[str, Any]:
             },
             "requesters": ["ingest-govern"],
             "capabilities": {"chunk.write": "write:chunks", "doc.read": "read"},
+            "console": {"url": "http://127.0.0.1:9", "token_env": "ONEDOOR_TEST_CONSOLE_TOKEN"},
         }
     }
 
