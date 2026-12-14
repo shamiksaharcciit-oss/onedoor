@@ -211,3 +211,15 @@ None open. The two this section listed before 0.15 -- V17 (status-checked
 currentness) and the mandate reference's issuer side -- are implemented. The
 issuer side is behind `EngineConfig.permit_mandate_claim`, off by default in
 0.15: a 0.14 recipient refuses a permit that carries the claim.
+
+## 5. The growth gate against the console
+
+onedoor's growth gate is tested end to end against a stand-in for the console's
+growth API 0.1.3 with its errata (`tests/growth/test_growth_end_to_end.py`), and,
+opt-in, against a real console (`tests/growth/test_growth_real_console.py`, which
+skips unless given an unpacked console pack, its venv's python and a folder on a
+second volume).
+
+Checked against a pre-release build of onetrace-console 1.2 (dev1) on 14 Dec
+2026, with a virtual second volume; 6 of 7 walks run, E2 against the stand-in
+only.
