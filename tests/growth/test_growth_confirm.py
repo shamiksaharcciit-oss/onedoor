@@ -458,6 +458,43 @@ def test_a_crash_creating_a_named_key_leaves_the_audit_row_and_no_key_or_name(
 
 # --- the service routes: withdraw and graph ----------------------------------------------------------
 
+GROWTH_WORKER = "onedoor-growth-sync"
+
+
+class _NotStarted:
+    def start(self) -> None:
+        return None
+
+
+def without_the_growth_worker(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Keep the service's growth worker thread from starting, for tests that run its rounds
+    themselves (`Setup.round`). `create_app` starts the worker, which runs one round at once
+    and only then sleeps `ONEDOOR_GROWTH_SYNC_SECONDS`, so 3600 alone leaves that first
+    round racing the test: on a loaded machine it can come after a test has set a console
+    fault, meet the fault meant for the test's own request, and stop the workflow first.
+    `ONEDOOR_GROWTH_SYNC_SECONDS=0` is no answer, since it turns the inline upload off too.
+
+    Only `onedoor.service.app`'s own `threading` name is replaced, and only the thread
+    named `GROWTH_WORKER` is held back; every other thread starts as usual. Returns the
+    names held back, so a caller can check the worker really was the one asked for."""
+    import threading
+    import types
+
+    from onedoor.service import app as app_module
+
+    held: list[str] = []
+    real_thread = threading.Thread
+
+    def thread(*args: Any, **kwargs: Any) -> Any:
+        if kwargs.get("name") == GROWTH_WORKER:
+            held.append(GROWTH_WORKER)
+            return _NotStarted()
+        return real_thread(*args, **kwargs)
+
+    shim = types.SimpleNamespace(Lock=threading.Lock, Event=threading.Event, Thread=thread)
+    monkeypatch.setattr(app_module, "threading", shim)
+    return held
+
 
 class Service:
     def __init__(self, s: Setup, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -468,8 +505,9 @@ class Service:
         from onedoor.service.key_store import KeyStore
         from onedoor.service.key_store import open_store as open_key_store
 
-        monkeypatch.setenv("ONEDOOR_GROWTH_SYNC_SECONDS", "3600")
+        monkeypatch.setenv("ONEDOOR_GROWTH_SYNC_SECONDS", "3600")  # the inline upload only
         monkeypatch.delenv("ONEDOOR_DECIDE_KEYS", raising=False)
+        held = without_the_growth_worker(monkeypatch)
         keys_db = s.folder / "keys.db"
         self.client = TestClient(
             create_app(
@@ -478,6 +516,7 @@ class Service:
                 key_store_db=str(keys_db),
             )
         )
+        assert held == [GROWTH_WORKER], held
         store = KeyStore(
             open_key_store(str(keys_db)), secret=key_fingerprint.load_secret(str(keys_db))
         )
@@ -499,6 +538,22 @@ class Service:
             json={"reason": "its grounds changed"},
             headers=self.h(key),
         )
+
+
+def test_the_service_under_test_runs_no_growth_worker_of_its_own(
+    s: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tests run the worker's rounds themselves (`Setup.round`); a worker thread of the
+    service's own would race them (see `without_the_growth_worker`). The service did ask
+    for one, so the growth wiring is still live; it was held back, and no thread of that
+    name was started (threads an earlier test's own service left asleep are not counted)."""
+    import threading
+
+    before = set(threading.enumerate())
+    svc = Service(s, monkeypatch)
+    assert svc.ask(_spawn())["state"] == "waiting"
+    started = [t.name for t in threading.enumerate() if t not in before]
+    assert GROWTH_WORKER not in started, started
 
 
 def test_withdrawing_reads_closed_withdrawn_and_only_the_requester_may(
