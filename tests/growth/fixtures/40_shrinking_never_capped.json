@@ -1,0 +1,172 @@
+{
+ "budgets": {
+  "R-rev": "0",
+  "R1": "2"
+ },
+ "events": [
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:alice",
+    "tier": "confirm",
+    "verdict": "permit"
+   },
+   "condition": {
+    "instrument": "queue_depth.ingest",
+    "value": "gt:4pct",
+    "window": "30m",
+    "writable_by": [
+     "ops-metrics"
+    ]
+   },
+   "event_id": "ev-01",
+   "kind": "spawn",
+   "payload": {
+    "edge_id": "e-9e10c1ebba176d5d",
+    "node_id": "n-9884681041ee840e",
+    "node_type": "chunker",
+    "parent": "root",
+    "privilege": [
+     "read",
+     "write:chunks"
+    ]
+   },
+   "record": {
+    "chain": "genesis",
+    "post_digest": "sha256:2f5c1b31ce61834c0756430bd2008f5b0c430e0d37ae2fe45d43caf3b3a07beb",
+    "pre_digest": "sha256:549e5865ffa0fb403f8ee1b85f987808c0e26c9ae76711ad5a89aa0142f3bbe0"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R1",
+    "production": "spawn-specialist",
+    "version": "1"
+   }
+  },
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:alice",
+    "tier": "confirm",
+    "verdict": "permit"
+   },
+   "condition": {
+    "instrument": "queue_depth.ingest",
+    "value": "gt:4pct",
+    "window": "30m",
+    "writable_by": [
+     "ops-metrics"
+    ]
+   },
+   "event_id": "ev-02",
+   "kind": "spawn",
+   "payload": {
+    "edge_id": "e-796ea27c4f736580",
+    "node_id": "n-7e25bb7ac7391027",
+    "node_type": "observer",
+    "parent": "root",
+    "privilege": [
+     "read"
+    ]
+   },
+   "record": {
+    "chain": "sha256:1867f078bd41243493b65ada20e34314d7decb1f907bf9d9d30cba7af8313a25",
+    "post_digest": "sha256:b3a2942989d4cdbd0f1af5841f96a6b167b4ec2419e379ae4db985d5c91ce6d7",
+    "pre_digest": "sha256:2f5c1b31ce61834c0756430bd2008f5b0c430e0d37ae2fe45d43caf3b3a07beb"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R1",
+    "production": "spawn-specialist",
+    "version": "1"
+   }
+  },
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:alice",
+    "tier": "confirm",
+    "verdict": "permit"
+   },
+   "condition": {
+    "instrument": "queue_depth.ingest",
+    "value": "gt:4pct",
+    "window": "30m",
+    "writable_by": [
+     "ops-metrics"
+    ]
+   },
+   "event_id": "ev-03",
+   "kind": "quarantine",
+   "payload": {
+    "node_id": "n-9884681041ee840e",
+    "prior_status": "quarantine"
+   },
+   "record": {
+    "chain": "sha256:ce50f534cec529ef4db3978fa15a3830abb29e4219279c0d23ca723a732d2a0b",
+    "post_digest": "sha256:b3a2942989d4cdbd0f1af5841f96a6b167b4ec2419e379ae4db985d5c91ce6d7",
+    "pre_digest": "sha256:b3a2942989d4cdbd0f1af5841f96a6b167b4ec2419e379ae4db985d5c91ce6d7"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R-rev",
+    "production": "quarantine-on-alert",
+    "version": "1"
+   }
+  },
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:alice",
+    "tier": "confirm",
+    "verdict": "permit"
+   },
+   "condition": {
+    "instrument": "queue_depth.ingest",
+    "value": "gt:4pct",
+    "window": "30m",
+    "writable_by": [
+     "ops-metrics"
+    ]
+   },
+   "event_id": "ev-04",
+   "kind": "reverse",
+   "payload": {
+    "node_id": "n-7e25bb7ac7391027",
+    "prior_status": "quarantine"
+   },
+   "record": {
+    "chain": "sha256:745a1801d2791b6328defaa173ce8c7553701c9a675d898ecd455d11e72c695e",
+    "post_digest": "sha256:585fb22d8cbc11523ceeef097b8519d7f0ceb83a6bfe770b5883248e64377371",
+    "pre_digest": "sha256:b3a2942989d4cdbd0f1af5841f96a6b167b4ec2419e379ae4db985d5c91ce6d7"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R-rev",
+    "production": "reverse-on-exam-failure",
+    "version": "1"
+   }
+  }
+ ],
+ "root_privilege": [
+  "read",
+  "write:chunks",
+  "write:vectors"
+ ]
+}

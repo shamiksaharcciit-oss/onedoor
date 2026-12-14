@@ -1,0 +1,86 @@
+{
+ "events": [
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:alice",
+    "tier": "confirm",
+    "verdict": "permit"
+   },
+   "condition": {
+    "instrument": "queue_depth.ingest",
+    "value": "gt:4pct",
+    "window": "30m",
+    "writable_by": [
+     "ops-metrics"
+    ]
+   },
+   "event_id": "ev-01",
+   "kind": "spawn",
+   "payload": {
+    "edge_id": "e-9e10c1ebba176d5d",
+    "node_id": "n-9884681041ee840e",
+    "node_type": "observer",
+    "parent": "root",
+    "privilege": [
+     "read"
+    ]
+   },
+   "record": {
+    "chain": "genesis",
+    "post_digest": "sha256:b5039a0a4fe729234c887dc26786d2c268ae2b4795db9c08318bfc74f0dec165",
+    "pre_digest": "sha256:549e5865ffa0fb403f8ee1b85f987808c0e26c9ae76711ad5a89aa0142f3bbe0"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R1",
+    "production": "spawn-specialist",
+    "version": "1"
+   }
+  },
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:alice",
+    "tier": "confirm",
+    "verdict": "permit"
+   },
+   "event_id": "ev-02",
+   "kind": "spawn",
+   "payload": {
+    "edge_id": "e-796ea27c4f736580",
+    "node_id": "n-7e25bb7ac7391027",
+    "node_type": "chunker",
+    "parent": "root",
+    "privilege": [
+     "read",
+     "write:chunks"
+    ]
+   },
+   "record": {
+    "chain": "sha256:3abb17ce26feeb3a6c5a2827d77b926dfd4a85066d9efdf7f10762fe28c44c44",
+    "post_digest": "sha256:d05e0d0d9800dc4bfbee4609601be2efca2d5718506caab576bbd589a1b4e27a",
+    "pre_digest": "sha256:b5039a0a4fe729234c887dc26786d2c268ae2b4795db9c08318bfc74f0dec165"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R1",
+    "production": "spawn-specialist",
+    "version": "1"
+   }
+  }
+ ],
+ "root_privilege": [
+  "read",
+  "write:chunks",
+  "write:vectors"
+ ]
+}

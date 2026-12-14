@@ -843,3 +843,92 @@ def test_an_untracked_but_gitignored_file_is_not_scanned() -> None:
         probe.unlink(missing_ok=True)
     rel = probe.relative_to(ROOT).as_posix()
     assert not any(h.path == rel for h in hits), hits
+
+
+# --- a growth record's receipt-allocated ids (growth-event format 0.2.0, "Identity") --------
+# Every hex run below is built at run time, so this file's own source never carries one.
+
+RECEIPT_HEX = "a1" * 8
+"""16 lowercase hex characters, the length FORMAT.md's identity rule gives."""
+GROWTH_FIXTURES = ROOT / "tests" / "growth" / "fixtures"
+
+
+def _commit_id_hits(text: str) -> list[str]:
+    return [h.matched for h in scan_text(text, path=UNSHIPPED_PATH) if h.category == "commit_id"]
+
+
+def test_a_node_id_and_an_edge_id_are_not_commit_ids() -> None:
+    assert _commit_id_hits(f'"node_id": "n-{RECEIPT_HEX}", "edge_id": "e-{RECEIPT_HEX}"') == []
+    assert _commit_id_hits(f"spawned n-{RECEIPT_HEX} under root") == []
+
+
+def test_fifteen_or_seventeen_hex_characters_are_still_hits() -> None:
+    assert _commit_id_hits(f"n-{RECEIPT_HEX[:15]}") == [RECEIPT_HEX[:15]]
+    assert _commit_id_hits(f"n-{RECEIPT_HEX}b") == [RECEIPT_HEX + "b"]
+
+
+def test_uppercase_hex_after_the_prefix_is_still_a_hit() -> None:
+    assert _commit_id_hits(f"n-{RECEIPT_HEX.upper()}") == [RECEIPT_HEX.upper()]
+
+
+def test_another_prefix_is_still_a_hit() -> None:
+    """`x-`, `en-` and an uppercase `N-`. (An `_` before the hex leaves no word boundary,
+    so the pattern itself never matches there.)"""
+    for prefix in ("x-", "en-", "N-"):
+        assert _commit_id_hits(f"{prefix}{RECEIPT_HEX}") == [RECEIPT_HEX], prefix
+
+
+def test_a_bare_sixteen_character_run_is_still_a_hit() -> None:
+    assert _commit_id_hits(f"fixed in {RECEIPT_HEX} already") == [RECEIPT_HEX]
+
+
+def test_the_id_inside_a_longer_token_is_still_a_hit() -> None:
+    """Anything stuck to the front of the prefix, or a `-` straight after the id. (A
+    letter, digit or `_` straight after it leaves no word boundary, so the pattern itself
+    never matches there in the first place.)"""
+    for before in ("_", "-", "9", "z"):
+        assert _commit_id_hits(f"{before}n-{RECEIPT_HEX}") == [RECEIPT_HEX], before
+    assert _commit_id_hits(f"n-{RECEIPT_HEX}-tail") == [RECEIPT_HEX]
+
+
+def test_a_full_commit_id_after_the_prefix_is_still_a_hit() -> None:
+    full = "a1" * 20
+    assert _commit_id_hits(f"n-{full}") == [full]
+
+
+def test_the_real_growth_fixtures_carry_no_commit_id_hit() -> None:
+    """Every copied conformance fixture: its node and edge ids all pass by structure."""
+    files = sorted(GROWTH_FIXTURES.glob("*.json"))
+    assert len(files) == 48
+    for path in files:
+        rel = path.relative_to(ROOT).as_posix()
+        text = path.read_text(encoding="utf-8")
+        hits = [h for h in scan_text(text, path=rel) if h.category == "commit_id"]
+        assert hits == [], hits
+
+
+INGEST_RUN = "tests/growth/ingest_run/ingest-run.json"
+
+
+def _ingest_ledger_hex() -> str:
+    """The one exact string the allowance names, read from the pinned fixture itself."""
+    text = (ROOT / INGEST_RUN).read_text(encoding="utf-8")
+    values = [line.split("ledger:", 1)[1][:16] for line in text.splitlines() if "ledger:" in line]
+    refs = [v for v in values if len(v) == 16 and all(c in "0123456789abcdef" for c in v)]
+    assert len(refs) == 1, values
+    return refs[0]
+
+
+def test_the_ingest_run_fixture_carries_no_commit_id_hit() -> None:
+    text = (ROOT / INGEST_RUN).read_text(encoding="utf-8")
+    assert [h for h in scan_text(text, path=INGEST_RUN) if h.category == "commit_id"] == []
+
+
+def test_the_ledger_allowance_is_that_one_string_in_that_one_file_only() -> None:
+    ledger = _ingest_ledger_hex()
+    assert [h.matched for h in scan_text(f"ref {ledger}", path=INGEST_RUN)] == []
+    for other_path in (UNSHIPPED_PATH, SHIPPED_PATH, "tests/growth/fixtures/01_lawful_growth.json"):
+        hits = [h.matched for h in scan_text(f"ref {ledger}", path=other_path)]
+        assert hits == [ledger], other_path
+    other = "b2" * 8
+    assert [h.matched for h in scan_text(f"ref {other}", path=INGEST_RUN)] == [other]

@@ -220,6 +220,14 @@ class CheckId(StrEnum):
     # decision resolves (`approvals.decided_channel`), not on this row;
     # which PROPOSED row it resolves is (`resumes_audit_id`).
     APPROVER_DECLINED = "approver_declined"
+    # onedoor 0.15, the growth gate: a grown node acting through /v1/decide under its own
+    # node key, refused before the ordinary decision. Status and privilege are read from
+    # onedoor's growth graph, never from the caller.
+    GROWTH_NODE_BINDING_MISMATCH = "growth_node_binding_mismatch"
+    GROWTH_NODE_BLOCKED = "growth_node_blocked"
+    GROWTH_NODE_QUARANTINED = "growth_node_quarantined"
+    GROWTH_NODE_REVERSED = "growth_node_reversed"
+    GROWTH_PRIVILEGE_EXCEEDED = "growth_privilege_exceeded"
 
 
 class ApprovalState(StrEnum):

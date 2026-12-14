@@ -12,6 +12,7 @@ import argparse
 def main(argv: list[str] | None = None) -> int:
     import uvicorn
 
+    from onedoor.asgi_body import install_drain_unread_body
     from onedoor.service.app import create_app
     from onedoor.ui.rebinding import install_rebinding_guard
 
@@ -30,6 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     # PRESENT, mismatched Origin is still refused; only an absent one is
     # let through (onedoor/ui/rebinding.py's own module docstring).
     install_rebinding_guard(app, port=args.port, require_origin=False)
+    install_drain_unread_body(app)  # outermost again, over the rebinding guard
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0
 

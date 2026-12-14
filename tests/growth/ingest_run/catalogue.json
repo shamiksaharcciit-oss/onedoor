@@ -1,0 +1,10 @@
+{
+ "chunker": [
+  "read",
+  "write:chunks"
+ ],
+ "embedder": [
+  "read",
+  "write:vectors"
+ ]
+}

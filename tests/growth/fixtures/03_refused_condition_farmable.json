@@ -1,0 +1,54 @@
+{
+ "events": [
+  {
+   "approval": {
+    "predicate": {
+     "id": "P-confirm",
+     "version": "3"
+    },
+    "ratifier": "principal:alice",
+    "tier": "auto",
+    "verdict": "deny"
+   },
+   "condition": {
+    "instrument": "error_rate.taskX",
+    "value": "gt:4pct",
+    "window": "30m",
+    "writable_by": [
+     "root",
+     "ops-metrics"
+    ]
+   },
+   "event_id": "ev-01",
+   "kind": "spawn",
+   "payload": {
+    "edge_id": "e-9e10c1ebba176d5d",
+    "node_id": "n-9884681041ee840e",
+    "node_type": "chunker",
+    "parent": "root",
+    "privilege": [
+     "read",
+     "write:chunks"
+    ],
+    "refusal_reason": "condition_farmable"
+   },
+   "record": {
+    "chain": "genesis",
+    "post_digest": "sha256:549e5865ffa0fb403f8ee1b85f987808c0e26c9ae76711ad5a89aa0142f3bbe0",
+    "pre_digest": "sha256:549e5865ffa0fb403f8ee1b85f987808c0e26c9ae76711ad5a89aa0142f3bbe0"
+   },
+   "requester": "root",
+   "rule": {
+    "composition_check": "C0",
+    "id": "R1",
+    "production": "spawn-specialist",
+    "version": "1"
+   }
+  }
+ ],
+ "root_privilege": [
+  "read",
+  "write:chunks",
+  "write:vectors"
+ ]
+}

@@ -74,7 +74,16 @@ docs/incoming/** -text
 # docs/oneview/** is fenced for the same reason: it is the upstream delivery, and a test
 # asserts the vendored copy is byte-identical to it. Normalising one side and not
 # the other would break that test in a way that looks like a vendoring error.
+#
+# tests/growth/fixtures/**, tests/growth/ingest_run/** and the policies and golden
+# files under tests/growth/policy_format/ are fenced for the same reason as the
+# manifests: the growth tests pin every file there by sha256, and a rewritten line
+# ending would fail that pin in a way that looks like a changed fixture.
 docs/oneview/** -text
+tests/growth/fixtures/** -text
+tests/growth/ingest_run/** -text
+tests/growth/policy_format/policies/** -text
+tests/growth/policy_format/golden/** -text
 onedoor/viewer/_vendor/** -text
 
 # onedoor/studio/_vendor/** is the Policy Studio v2 token block, extracted verbatim

@@ -7,6 +7,99 @@ not in this repository.
 
 ## 0.15.0 — Unreleased
 
+### Added
+
+`onedoor.growth.checker` replays a growth record in growth-event format 0.2.0
+and re-derives every decision in it: permits, reproduced denies and proposals,
+with the format's refusal codes, graph digests and per-rule budgets. It is the
+first part of 0.15's growth gate. It was written from the format's text alone,
+by AI agents in this programme, as a third implementation of that format, and it
+passes the format's 46 conformance fixtures, which are copied in under
+Apache-2.0 and pinned by sha256.
+
+A `growth:` policy section declares, per workflow, its oneLoop policy file and
+how the host grants privileges; onedoor derives the replay inputs (root
+privilege, catalogue with the grown type, and the growth budget) from that file,
+exactly as oneLoop's own `replay-inputs` command does, and keeps no copy of them
+beside it. The section's instrument table is the only source of who can write an
+instrument, and its rule tiers may be stricter than the oneLoop policy's, never
+weaker. A oneLoop policy file loads all or nothing, refusing anything its format
+does not allow.
+
+A growth workflow's record is kept in the store, append-only, with its graph and
+budget spend beside it in the same transaction; every event is checked against a
+replay of the record before it is written. At every boot the stored graph and
+spend must equal a fresh replay of the record, or nothing starts, and a policy
+change the existing record cannot satisfy refuses the whole load. The growth
+section and the oneLoop policy file's text join the policy version, only when a
+growth workflow exists, so a policy set without one keeps its hash. `python -m
+onedoor.growth install` writes a workflow's installed nodes once, after checking
+an admin account's password, and names that admin by pseudonym; `python -m onedoor.growth export` writes the record
+in replay-fixture shape.
+
+`POST /v1/growth/{workflow}/decide` decides a growth request and writes one
+event: onedoor fills in everything the checks judge, runs the format's checks in
+order, and answers `permitted`, `denied` with the check's code, `waiting` for a
+person, `waiting_for_console`, or `proposed`; a permit is reported only once the
+console's copy holds it. `GET /v1/growth/{workflow}/requests/{id}` reads a
+decision back. A growth request comes only from a decide key given a principal
+name, which is set once when the key is created, kept on rotation and never
+edited; the record names the requester by that name. A permitted spawn's node
+gets its own key, created when the permit is first reported and returned once;
+only its sha256 is kept. A grown node acts through `/v1/decide` under that key,
+and is refused, and audited, when its binding, its status in onedoor's own graph
+or its privilege does not allow the action: a quarantined node may only read, a
+reversed node may do nothing.
+
+Each growth workflow names its console: onedoor uploads the record to it, in
+parts of at most 100 events and 2 MiB, and requires the console's checked copy
+to agree with the record at every step. The bearer token is read from an
+environment variable or a file named in the policy, never from the policy
+itself, and is never stored. HTTPS is verified; plain HTTP is allowed only to
+127.0.0.1 or [::1]; redirects are never followed. When the console is
+unreachable or busy, the workflow is in reduced mode and only quarantine and
+reverse are decided; when it refuses the record, or answers anything the
+contract does not define, the workflow stops and nothing more is written until
+an admin clears it with `python -m onedoor.growth clear-stop`.
+`ONEDOOR_GROWTH_SYNC_SECONDS` sets how often uploads run (default 5; 0 turns
+them off, and then no permit is ever reported as acting).
+
+A confirm-tier growth request goes to a person through the console: it is
+written as a propose carrying the request, its grounds and its evidence; one
+without all three, or with an evidence that is not a non-empty object, is
+refused 400 `bad_request` with nothing written, since the person decides from
+them (the evidence keys the console lists per kind are not checked in 0.15).
+onedoor asks the console for each open request and writes a person's yes after
+re-running the format's checks against the graph as it stands: a permit, or a
+deny with the failing check's code when the graph moved since the request. The
+answer names the console's whole approver string as its ratifier. A permitted
+promote is followed, in the same transaction, by the route from root that puts
+the node live. A no, a withdrawal, or a request closed unwritten writes nothing
+and reads `closed` with the console's state; a state the contract does not list
+writes nothing and is read again; the console not knowing a request its copy
+holds stops the workflow. `POST /v1/growth/{workflow}/requests/{id}/withdraw`
+lets the requester, and only the requester, withdraw its own request, and `GET
+/v1/growth/{workflow}/graph` gives the live graph, its open requests and the
+workflow's state.
+
+The graph also gives each grown node's `strategy` where its spawn carried one,
+each open request's `request` (what it is for), and whether the kill switch is
+engaged, beside the workflow's state rather than folded into it: the switch
+passes removals and a stop does not. While the switch is engaged, a person's
+yes to anything but a removal is not written: onedoor closes the request at the
+console as `not_written`, it reads `closed`, and nothing waits for the switch's
+release.
+
+Growth decisions show in the usual views. Studio's history and the viewer page
+each have a Growth decisions section, read straight from the growth record and
+labelled as coming from it: growth decisions are not rows of the audit log, its
+hash chain, its receipts or its export, and the views keep no copy. The audit
+export (`python -m onedoor.export`) says so and names the growth record's own
+export, `python -m onedoor.growth export`. The live-state page shows a read-only
+line per growth workflow: normal, reduced or stopped, with the anchor the
+console last agreed to, and the reason for a stop. The public page is
+docs/growth-gate.md.
+
 ### Changed
 
 Earlier notes use 'audited by use' and 'independent checker/implementation' for
@@ -20,6 +113,15 @@ its owner (host, pid, start time, command). A held lock is refused with that
 owner and how to clear a stale lock by hand; the gate never removes or takes
 over a lock it did not create. Contributor tooling only, not part of the
 installed package.
+
+Each of onedoor's HTTP apps (the decision service, the MCP gateway, the Studio
+and `onedoor ui`) now reads what is left of a request's body, up to 2 MiB,
+before an answer it gives without having read it: a refusal, a redirect to sign
+in, a 404 or a 405. Answering first and closing on the unread body could make
+the connection reset on Windows, and a client then lost the answer. Past 2 MiB,
+or if the rest of the body does not arrive within 30 seconds, the answer goes
+out unchanged with `Connection: close`. A route that reads its own body is
+untouched and has no new size limit.
 
 ### Deprecated
 

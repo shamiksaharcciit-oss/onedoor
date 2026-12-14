@@ -309,10 +309,24 @@ def load_file(conn: sqlite3.Connection, path: str | Path) -> int:
         )
         for name, cfg in effect_entries.items()
     ]
+    growth_workflows = _load_growth(conn, raw.get("growth"), Path(path).parent)
     for policy in policies:  # then write
         upsert(conn, policy)
     for ep in effect_policies:
         upsert_effect(conn, ep)
+    for workflow in growth_workflows.values():
+        conn.execute(
+            "INSERT INTO growth_policies (workflow, config_json, updated_at) VALUES (?,?,?) "
+            "ON CONFLICT(workflow) DO UPDATE SET config_json=excluded.config_json,"
+            " updated_at=excluded.updated_at",
+            (workflow.workflow, workflow.config_json(), to_iso(now_utc())),
+        )
+    if growth_workflows:
+        # The growth rows were written after the policies' own upserts took their
+        # snapshots, so take one now: the version in force names this growth
+        # configuration, on every boot, not only after the next policy edit.
+        record_snapshot(conn)
+    _verify_growth_records(conn)
     # 0.14.0: tier 0 (OBSERVE) now honours `dry_run`, which it never checked
     # before -- a policy in this file that is still rehearsing because it was
     # never given `dry_run: false` gets named here, once, at the one moment
@@ -330,6 +344,55 @@ def load_file(conn: sqlite3.Connection, path: str | Path) -> int:
         warnings.warn(message, stacklevel=2)
         log.warning(message)
     return len(policies)
+
+
+def _load_growth(conn: sqlite3.Connection, section: Any, base_dir: Path) -> dict[str, Any]:
+    """The `growth:` section (onedoor 0.15), validated before anything is written.
+
+    Each workflow's oneLoop policy file is read and its replay inputs derived
+    (`onedoor.growth.policy`). A workflow that already has a growth record must still
+    replay, whole, under the inputs this load derives: a budget lowered below what was
+    spent, or a root privilege or catalogue changed under existing nodes, refuses the
+    whole load, as the format's own engine refuses to start on a record its policy cannot
+    satisfy. The way forward is a new workflow, with a new genesis.
+    """
+    if section is None:
+        return {}
+    from onedoor.growth import policy as growth_policy
+    from onedoor.growth import record as growth_record
+
+    workflows = growth_policy.load_section(section, base_dir)
+    for name, workflow in workflows.items():
+        if not growth_record.has_events(conn, name):
+            continue
+        replayed = growth_record.replay(
+            growth_record.events(conn, name),
+            growth_record.Inputs.from_replay_inputs(workflow.replay_inputs),
+        )
+        if isinstance(replayed, dict):
+            raise ValueError(
+                f"growth workflow {name!r}: its existing record does not replay under this "
+                f"policy ({replayed}); a policy change the record cannot satisfy needs a new "
+                "workflow"
+            )
+    return workflows
+
+
+def _verify_growth_records(conn: sqlite3.Connection) -> None:
+    """At every boot: each growth workflow's stored graph and budget spend must equal a
+    fresh replay of its record under its stored configuration. A mismatch is a corrupt
+    record or a corrupt table, and nothing starts on it (`GrowthRecordError`)."""
+    from onedoor.growth import policy as growth_policy
+    from onedoor.growth import record as growth_record
+
+    for config in _growth_rows(conn):
+        workflow = growth_policy.from_config(config)
+        if growth_record.has_events(conn, workflow.workflow):
+            growth_record.verify(
+                conn,
+                workflow.workflow,
+                growth_record.Inputs.from_replay_inputs(workflow.replay_inputs),
+            )
 
 
 SNAPSHOT_SCHEMA = "onedoor/policy-snapshot/2"
@@ -367,9 +430,25 @@ def _normalized_snapshot(conn: sqlite3.Connection) -> str:
         {k: row[k] for k in row.keys() if k != "updated_at"}
         for row in conn.execute("SELECT * FROM effect_policies ORDER BY effect")
     ]
-    return json.dumps(
-        {"policies": policies, "effects": effects}, sort_keys=True, separators=(",", ":")
-    )
+    snapshot: dict[str, Any] = {"policies": policies, "effects": effects}
+    # The growth section (onedoor 0.15) joins the snapshot only when a workflow exists, so
+    # a policy set with no growth workflow keeps exactly the hash it had before.
+    growth = _growth_rows(conn)
+    if growth:
+        snapshot["growth"] = growth
+    return json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
+
+
+def _growth_rows(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    exists = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='growth_policies'"
+    ).fetchone()
+    if exists is None:
+        return []
+    return [
+        json.loads(row["config_json"])
+        for row in conn.execute("SELECT config_json FROM growth_policies ORDER BY workflow")
+    ]
 
 
 def record_snapshot(conn: sqlite3.Connection) -> str:

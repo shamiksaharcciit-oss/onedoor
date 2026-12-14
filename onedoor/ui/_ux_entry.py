@@ -34,6 +34,7 @@ def main(argv: list[str] | None = None) -> int:
     import uvicorn
 
     from onedoor.accounts import AccountStore, RateLimiter, SetupCode
+    from onedoor.asgi_body import install_drain_unread_body
     from onedoor.service import keys as key_fingerprint
     from onedoor.service.key_store import KeyStore
     from onedoor.service.key_store import open_store as open_key_store
@@ -149,6 +150,9 @@ def main(argv: list[str] | None = None) -> int:
         # all, and this screen's raw key reveal and every form's CSRF token
         # both went out with no cache directive.
         install_no_store_headers(app)
+        # Outermost of all, over every gate above: an early answer goes out only once
+        # the request's body is read or found over the limit (onedoor.asgi_body).
+        install_drain_unread_body(app)
         uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     finally:
         key_store_conn.close()

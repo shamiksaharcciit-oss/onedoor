@@ -21,6 +21,9 @@ A ``<file>.sha256`` is written beside the export, one line, in the form
 
 Read-only against the store. See ``docs/EXPORT.md`` for the field list, their
 meanings, and the ordering guarantee.
+
+**Growth decisions are not in this export.** They are not rows of ``actions_audit``;
+their source is the growth record, exported by ``python -m onedoor.growth export``.
 """
 
 from __future__ import annotations
@@ -75,6 +78,15 @@ def write_export(conn: sqlite3.Connection, out: Path, *, since: datetime | None 
     return len(rows)
 
 
+GROWTH_NOT_HERE = (
+    "growth decisions are not in this export; their source is the growth record: "
+    "python -m onedoor.growth export"
+)
+"""Printed after every export, so a reader of the file's producer is told where the
+growth decisions are. The file itself carries no header: every line is a row, and
+readers such as `onedoor.decision_ref.check` read every line as one."""
+
+
 def _parse_since(text: str) -> datetime:
     dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
     if dt.tzinfo is None:
@@ -85,7 +97,11 @@ def _parse_since(text: str) -> datetime:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m onedoor.export",
-        description="Export actions_audit as one JSON object per line. Read-only.",
+        description=(
+            "Export actions_audit as one JSON object per line. Read-only. Growth decisions "
+            "are not in this export: their source is the growth record, exported by "
+            "`python -m onedoor.growth export`."
+        ),
     )
     parser.add_argument(
         "--store", required=True, type=Path, help="path to the onedoor SQLite store"
@@ -109,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         conn.close()
     print(f"wrote {count} row(s) to {args.out} ({args.out.name}.sha256 alongside)")
+    print(GROWTH_NOT_HERE)
     return 0
 
 

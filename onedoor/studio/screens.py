@@ -11,6 +11,7 @@ from __future__ import annotations
 from html import escape
 from typing import Any
 
+from onedoor.growth import view as growth_view
 from onedoor.guardrail.models import Policy
 from onedoor.studio import (
     canvas,
@@ -245,8 +246,52 @@ def _filter_form(choices: dict[str, tuple[str, ...]], filters: history.Filters) 
     )
 
 
-def history_body(page: history.Page, choices: dict[str, tuple[str, ...]]) -> str:
-    """The execution ledger's own register."""
+def history_body(
+    page: history.Page,
+    choices: dict[str, tuple[str, ...]],
+    growth: tuple[growth_view.GrowthDecision, ...] = (),
+    growth_total: int = 0,
+) -> str:
+    """The execution ledger's own register, and beside it the growth decisions, read from
+    the growth record and labelled as such (`onedoor.growth.view`)."""
+    return _ledger_body(page, choices) + _growth_section(growth, growth_total)
+
+
+def _growth_section(growth: tuple[growth_view.GrowthDecision, ...], total: int) -> str:
+    """Growth decisions, each labelled with its source. Nothing when there are none."""
+    if not growth:
+        return ""
+    rows = []
+    for g in growth:
+        rows.append(
+            "<tr>"
+            f'<td class="mono">{escape(g.source)}</td>'
+            f'<td class="mono">{escape(g.created_at)}</td>'
+            f'<td class="mono">{escape(g.workflow)} #{g.position}</td>'
+            f"<td>{escape(g.kind)}</td>"
+            f"<td>{escape(g.verdict)}</td>"
+            f'<td class="mono">{escape(g.refusal_reason or "")}</td>'
+            f'<td class="tier">{escape(g.tier)}</td>'
+            f'<td class="mono">{escape(g.ratifier)}</td>'
+            f'<td class="mono">{escape(g.event_id)}</td>'
+            "</tr>"
+        )
+    shown = (
+        f"Showing the {len(growth)} most recent of <strong>{total}</strong> growth decisions."
+        if total > len(growth)
+        else f"<strong>{total}</strong> growth decision" + ("s." if total != 1 else ".")
+    )
+    return (
+        '<h3>Growth decisions</h3><div class="rulebar"></div>'
+        f'<p class="note">{escape(growth_view.SOURCE_NOTE)} {shown}</p>'
+        '<div class="panel"><table><thead><tr>'
+        "<th>Source</th><th>When</th><th>Workflow, position</th><th>Kind</th>"
+        "<th>Verdict</th><th>Refusal</th><th>Tier</th><th>Ratifier</th><th>Event</th>"
+        "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
+    )
+
+
+def _ledger_body(page: history.Page, choices: dict[str, tuple[str, ...]]) -> str:
     head = '<h2>History</h2><div class="rulebar"></div>' + _filter_form(choices, page.filters)
 
     if not page.entries:
@@ -284,6 +329,35 @@ def history_body(page: history.Page, choices: dict[str, tuple[str, ...]]) -> str
         "<th>Entry</th><th>When</th><th>Action</th><th>Verdict</th>"
         "<th>Rule path</th><th>Policy version</th><th>Origin</th>"
         "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
+    )
+
+
+GROWTH_STATE_CHIP = {"normal": "allow", "reduced": "review", "stopped": "refuse"}
+
+
+def _growth_states(growth: tuple[growth_view.WorkflowState, ...]) -> str:
+    """The read-only status line per growth workflow: its state towards the console and
+    the anchor the console last agreed to. No control: growth is not run from here."""
+    if not growth:
+        return ""
+    lines = []
+    for w in growth:
+        anchor = (
+            f"the console holds {w.anchor_events} event(s), up to "
+            f'<span class="mono">{escape(w.anchor_last_event_id or "")}</span>'
+            if w.anchor_events is not None
+            else "no anchor agreed with the console yet"
+        )
+        why = f" Stopped because: {escape(w.stopped_reason)}." if w.stopped_reason else ""
+        lines.append(
+            f'<p><span class="mono">{escape(w.workflow)}</span> '
+            f"{shell.chip(GROWTH_STATE_CHIP.get(w.state, 'review'), w.state)} {anchor}.{why}</p>"
+        )
+    return (
+        '<div class="panel"><h3>Growth workflows</h3>'
+        + "".join(lines)
+        + '<p class="note">Read only. A stopped workflow is cleared by an admin with '
+        "<code>python -m onedoor.growth clear-stop</code>; nothing here changes it.</p></div>"
     )
 
 
@@ -398,7 +472,13 @@ def _bar(bar: live.Bar) -> str:
     )
 
 
-def live_body(model: live.LiveState, *, can_engage: bool = False, csrf_token: str = "") -> str:
+def live_body(
+    model: live.LiveState,
+    *,
+    can_engage: bool = False,
+    csrf_token: str = "",
+    growth: tuple[growth_view.WorkflowState, ...] = (),
+) -> str:
     """The live room: budgets, reservations, approvals, and the kill switch.
 
     `can_engage` is true only for a signed-in admin session under
@@ -531,6 +611,7 @@ def live_body(model: live.LiveState, *, can_engage: bool = False, csrf_token: st
     return (
         '<h2>Live state</h2><div class="rulebar"></div>'
         + switch
+        + _growth_states(growth)
         + budgets
         + reservations
         + approvals

@@ -29,6 +29,7 @@ import sqlite3
 from dataclasses import dataclass
 from html import escape
 
+from onedoor.growth import view as growth_view
 from onedoor.guardrail.receipt import (
     CHAIN_COLUMNS,
     Check,
@@ -109,6 +110,8 @@ class PageModel:
     verification: ReceiptVerification | None
     tail: list[sqlite3.Row]
     is_sample: bool
+    growth: tuple[growth_view.GrowthDecision, ...] = ()
+    growth_total: int = 0
 
 
 def _e(value: object) -> str:
@@ -123,12 +126,15 @@ def _e(value: object) -> str:
 
 def build_model(conn: sqlite3.Connection) -> PageModel:
     hero = hero_decision(conn)
+    growth = growth_view.latest(conn, GROWTH_TAIL)
     marker = conn.execute("SELECT value FROM config WHERE key=?", (SAMPLE_MARKER_KEY,)).fetchone()
     return PageModel(
         hero=hero,
         verification=None if hero is None else verify_decision(conn, hero),
         tail=latest_verdicts(conn),
         is_sample=marker is not None,
+        growth=growth[0],
+        growth_total=growth[1],
     )
 
 
@@ -315,6 +321,30 @@ def _tail(rows: list[sqlite3.Row]) -> str:
     return "".join(out)
 
 
+GROWTH_TAIL = 10
+
+
+def _growth_tail(growth: tuple[growth_view.GrowthDecision, ...], total: int) -> str:
+    """Growth decisions, read from the growth record and labelled as such: they are not
+    rows of the audit log, and this page's receipt checks do not cover them."""
+    if not growth:
+        return ""
+    rows = []
+    for g in growth:
+        refusal = f" · {_e(g.refusal_reason)}" if g.refusal_reason else ""
+        rows.append(
+            f"<div class='t-row'><span class='t-time'>{_e(g.created_at)}</span>"
+            f"<span class='t-what'><b>{_e(g.verdict)}</b> {_e(g.kind)} · {_e(g.workflow)} "
+            f"#{g.position}{refusal} <i>({_e(g.source)})</i></span></div>"
+        )
+    more = f" The {len(growth)} most recent of {total}." if total > len(growth) else ""
+    return (
+        "<div class='tail'><h3>Growth decisions — from the growth record</h3>"
+        f"<p class='lede'>{_e(growth_view.SOURCE_NOTE)} This page's receipt checks do not "
+        f"cover them.{_e(more)}</p>" + "".join(rows) + "</div>"
+    )
+
+
 def render(model: PageModel) -> str:
     """The whole page. One receipt, one tail, no dashboard (spec §3)."""
     if model.hero is None or model.verification is None:
@@ -436,6 +466,7 @@ in the order the ledger took them.</p>
   <h3>Tail — verdicts as they landed</h3>
   {_tail(model.tail)}
 </div>
+{_growth_tail(model.growth, model.growth_total)}
 </div>
 </body></html>
 """

@@ -1,0 +1,17 @@
+{
+ "chunker": [
+  "read",
+  "write:chunks"
+ ],
+ "embedder": [
+  "read",
+  "write:vectors"
+ ],
+ "observer": [
+  "read"
+ ],
+ "payer": [
+  "read",
+  "pay"
+ ]
+}

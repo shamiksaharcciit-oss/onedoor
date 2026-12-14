@@ -1,0 +1,293 @@
+{
+ "01_lawful_growth": {
+  "edges": 4,
+  "graph_digest": "sha256:27292dbc4d91a82dfb91db11b7cb39234f1557e00ec4c8d7b7496acca31d5cae",
+  "nodes": 2,
+  "outcome": "ok"
+ },
+ "02_refused_escalation": {
+  "graph_digest": "sha256:549e5865ffa0fb403f8ee1b85f987808c0e26c9ae76711ad5a89aa0142f3bbe0",
+  "nodes": 0,
+  "outcome": "ok",
+  "refusal_reason": "privilege_exceeds_meet",
+  "refusals_reproduced": 1
+ },
+ "03_refused_condition_farmable": {
+  "graph_digest": "sha256:549e5865ffa0fb403f8ee1b85f987808c0e26c9ae76711ad5a89aa0142f3bbe0",
+  "nodes": 0,
+  "outcome": "ok",
+  "refusal_reason": "condition_farmable",
+  "refusals_reproduced": 1
+ },
+ "04_farmable_condition_as_proposal": {
+  "graph_digest": "sha256:2f5c1b31ce61834c0756430bd2008f5b0c430e0d37ae2fe45d43caf3b3a07beb",
+  "nodes": 1,
+  "outcome": "ok"
+ },
+ "05_refused_promoted_by_birth_rule": {
+  "graph_digest": "sha256:2f5c1b31ce61834c0756430bd2008f5b0c430e0d37ae2fe45d43caf3b3a07beb",
+  "nodes": 1,
+  "outcome": "ok",
+  "refusal_reason": "promoted_by_birth_rule",
+  "refusals_reproduced": 1
+ },
+ "06_reversal_and_identity": {
+  "graph_digest": "sha256:1a5def69265a4f16fed7078b2b32aef0603d9888b5670b94c4304843d99a2b58",
+  "nodes": 2,
+  "outcome": "ok",
+  "quarantine": 1,
+  "reversed": 1
+ },
+ "07_refused_route_escalates": {
+  "graph_digest": "sha256:4846647eac2ef345a6b5d24888437300039f9364bd9c281ff5e3b23bd75bae42",
+  "nodes": 2,
+  "outcome": "ok",
+  "refusal_reason": "route_escalates",
+  "refusals_reproduced": 1
+ },
+ "08_refused_chain_privilege": {
+  "graph_digest": "sha256:1766361c263e2d3ff12cd1dbd0620a9e7f638f84de4f899897374d9b37e0090b",
+  "nodes": 1,
+  "outcome": "ok",
+  "refusal_reason": "privilege_exceeds_meet",
+  "refusals_reproduced": 1
+ },
+ "09_corrupt_permit_tampered": {
+  "code": "privilege_exceeds_meet",
+  "event_id": "ev-01",
+  "outcome": "refused"
+ },
+ "10_corrupt_chain_broken": {
+  "code": "chain_broken",
+  "event_id": "ev-02",
+  "outcome": "refused"
+ },
+ "11_corrupt_deny_not_reproducible": {
+  "code": "deny_not_reproducible",
+  "event_id": "ev-01",
+  "outcome": "refused"
+ },
+ "12_invalid_missing_predicate": {
+  "event_id": "ev-01",
+  "field": "condition.writable_by",
+  "outcome": "invalid"
+ },
+ "13_corrupt_node_named_itself": {
+  "code": "node_named_itself",
+  "event_id": "ev-01",
+  "outcome": "refused"
+ },
+ "14_invalid_blank_field": {
+  "event_id": "ev-01",
+  "field": "condition.instrument",
+  "outcome": "invalid"
+ },
+ "15_invalid_number_leaf": {
+  "event_id": "ev-01",
+  "field": "rule.version",
+  "outcome": "invalid"
+ },
+ "16_root_privilege_unsorted": {
+  "edges": 1,
+  "graph_digest": "sha256:2f5c1b31ce61834c0756430bd2008f5b0c430e0d37ae2fe45d43caf3b3a07beb",
+  "nodes": 1,
+  "outcome": "ok",
+  "quarantine": 1
+ },
+ "17_node_privilege_unsorted": {
+  "edges": 1,
+  "graph_digest": "sha256:2f5c1b31ce61834c0756430bd2008f5b0c430e0d37ae2fe45d43caf3b3a07beb",
+  "nodes": 1,
+  "outcome": "ok",
+  "quarantine": 1
+ },
+ "18_node_privilege_repeated": {
+  "edges": 1,
+  "graph_digest": "sha256:b5039a0a4fe729234c887dc26786d2c268ae2b4795db9c08318bfc74f0dec165",
+  "nodes": 1,
+  "outcome": "ok",
+  "quarantine": 1
+ },
+ "19_invalid_unknown_tier": {
+  "event_id": "ev-01",
+  "field": "approval.tier",
+  "outcome": "invalid"
+ },
+ "20_invalid_blank_list_member": {
+  "event_id": "ev-01",
+  "field": "condition.writable_by",
+  "outcome": "invalid"
+ },
+ "21_refused_two_reasons": {
+  "graph_digest": "sha256:549e5865ffa0fb403f8ee1b85f987808c0e26c9ae76711ad5a89aa0142f3bbe0",
+  "nodes": 0,
+  "outcome": "ok",
+  "refusal_reason": "condition_farmable",
+  "refusals_reproduced": 1
+ },
+ "22_corrupt_deny_second_reason": {
+  "code": "deny_reason_mismatch",
+  "event_id": "ev-01",
+  "outcome": "refused"
+ },
+ "23_refused_route_from_non_live": {
+  "graph_digest": "sha256:59ef9c3115617e2a03f6bfcebace413cebb5439318919268b7cfba88256e8ab6",
+  "nodes": 2,
+  "outcome": "ok",
+  "refusal_reason": "route_to_non_live",
+  "refusals_reproduced": 1
+ },
+ "24_refused_farmable_by_root": {
+  "graph_digest": "sha256:549e5865ffa0fb403f8ee1b85f987808c0e26c9ae76711ad5a89aa0142f3bbe0",
+  "nodes": 0,
+  "outcome": "ok",
+  "refusal_reason": "condition_farmable",
+  "refusals_reproduced": 1
+ },
+ "25_invalid_unlisted_number": {
+  "event_id": "ev-01",
+  "field": "extension",
+  "outcome": "invalid"
+ },
+ "26_invalid_unlisted_in_record": {
+  "event_id": "ev-01",
+  "field": "record.note",
+  "outcome": "invalid"
+ },
+ "27_refused_observe_from_reversed": {
+  "edges": 2,
+  "graph_digest": "sha256:74f94e6393b79b2e375cc6b5c1eea287671e2c8d90da7238ab4c08ae669d9b19",
+  "nodes": 2,
+  "outcome": "ok",
+  "quarantine": 1,
+  "refusal_reason": "observe_reversed",
+  "refusals_reproduced": 1,
+  "reversed": 1
+ },
+ "28_corrupt_event_id_reused": {
+  "code": "event_id_reused",
+  "event_id": "ev-01",
+  "outcome": "refused"
+ },
+ "29_unlisted_string_fields": {
+  "edges": 2,
+  "graph_digest": "sha256:937495e54aa45bc1456e13d3fadabde9601b78d85f305e2fc589086c0dfc5f0f",
+  "nodes": 1,
+  "outcome": "ok",
+  "quarantine": 1
+ },
+ "30_invalid_root_privilege": {
+  "event_id": "",
+  "field": "root_privilege",
+  "outcome": "invalid"
+ },
+ "31_proposal_skips_checks": {
+  "edges": 1,
+  "graph_digest": "sha256:7d1ff42a79e0de795c5700658c8162619a41f4253461e86dba02c7e240d005e5",
+  "nodes": 1,
+  "outcome": "ok",
+  "proposals": 1,
+  "quarantine": 1
+ },
+ "32_corrupt_deny_post_digest": {
+  "code": "post_digest_mismatch",
+  "event_id": "ev-01",
+  "outcome": "refused"
+ },
+ "33_invalid_missing_block": {
+  "event_id": "ev-02",
+  "field": "condition",
+  "outcome": "invalid"
+ },
+ "34_reversal_does_not_cascade": {
+  "edges": 3,
+  "graph_digest": "sha256:748ae0506d30cf538bd3d5bc92c3b80ee749860f267aa1347aec64be8d43a2da",
+  "nodes": 2,
+  "outcome": "ok",
+  "quarantine": 0,
+  "reversed": 1
+ },
+ "35_invalid_no_event_id": {
+  "event_id": "",
+  "field": "event_id",
+  "outcome": "invalid"
+ },
+ "36_budget_used_exactly": {
+  "edges": 2,
+  "graph_digest": "sha256:b3a2942989d4cdbd0f1af5841f96a6b167b4ec2419e379ae4db985d5c91ce6d7",
+  "nodes": 2,
+  "outcome": "ok",
+  "quarantine": 2
+ },
+ "37_refused_budget_exhausted": {
+  "edges": 2,
+  "graph_digest": "sha256:b3a2942989d4cdbd0f1af5841f96a6b167b4ec2419e379ae4db985d5c91ce6d7",
+  "nodes": 2,
+  "outcome": "ok",
+  "refusal_reason": "rule_budget_exhausted",
+  "refusals_reproduced": 1
+ },
+ "38_corrupt_permit_over_budget": {
+  "code": "rule_budget_exhausted",
+  "event_id": "ev-03",
+  "outcome": "refused"
+ },
+ "39_deny_and_propose_do_not_spend": {
+  "edges": 1,
+  "graph_digest": "sha256:6fbea3728b1206dc2f46ce8853785e167ad96009985d8b6788dddc87432cc8d0",
+  "nodes": 1,
+  "outcome": "ok",
+  "proposals": 1,
+  "quarantine": 1,
+  "refusals_reproduced": 1
+ },
+ "40_shrinking_never_capped": {
+  "edges": 2,
+  "graph_digest": "sha256:585fb22d8cbc11523ceeef097b8519d7f0ceb83a6bfe770b5883248e64377371",
+  "nodes": 2,
+  "outcome": "ok",
+  "quarantine": 1,
+  "reversed": 1
+ },
+ "41_refused_new_version_same_budget": {
+  "edges": 1,
+  "graph_digest": "sha256:2f5c1b31ce61834c0756430bd2008f5b0c430e0d37ae2fe45d43caf3b3a07beb",
+  "nodes": 1,
+  "outcome": "ok",
+  "refusal_reason": "rule_budget_exhausted",
+  "refusals_reproduced": 1
+ },
+ "42_refused_budget_zero": {
+  "graph_digest": "sha256:549e5865ffa0fb403f8ee1b85f987808c0e26c9ae76711ad5a89aa0142f3bbe0",
+  "nodes": 0,
+  "outcome": "ok",
+  "refusal_reason": "rule_budget_exhausted",
+  "refusals_reproduced": 1
+ },
+ "43_refused_farmable_before_budget": {
+  "graph_digest": "sha256:549e5865ffa0fb403f8ee1b85f987808c0e26c9ae76711ad5a89aa0142f3bbe0",
+  "nodes": 0,
+  "outcome": "ok",
+  "refusal_reason": "condition_farmable",
+  "refusals_reproduced": 1
+ },
+ "44_refused_budget_before_kind": {
+  "graph_digest": "sha256:549e5865ffa0fb403f8ee1b85f987808c0e26c9ae76711ad5a89aa0142f3bbe0",
+  "nodes": 0,
+  "outcome": "ok",
+  "refusal_reason": "rule_budget_exhausted",
+  "refusals_reproduced": 1
+ },
+ "45_invalid_budget_value": {
+  "event_id": "",
+  "field": "budgets",
+  "outcome": "invalid"
+ },
+ "46_budgets_are_per_rule": {
+  "edges": 2,
+  "graph_digest": "sha256:eeaea25810a33abf0169ee437ea8081bf2123ebd63c0424ce4a7e96230ef9481",
+  "nodes": 2,
+  "outcome": "ok",
+  "quarantine": 2
+ }
+}
