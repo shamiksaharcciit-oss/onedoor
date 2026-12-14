@@ -574,3 +574,25 @@ def test_twenty_bodies_over_the_limit_keep_their_401_and_close(mcp_app: Any, ser
             assert (response.status, response.getheader("connection")) == (401, "close")
         finally:
             conn.close()
+
+
+def test_outside_an_asyncio_loop_the_wrapper_refuses_at_once_and_says_why() -> None:
+    """It needs a running asyncio loop, as uvicorn gives. Driven by hand with no loop at
+    all, the first step refuses with a message naming that, instead of hanging."""
+    module = _wrapper_module()
+    assert module is not None, "the wrapper's module is not there"
+
+    async def never_called(*_args: Any) -> None:  # pragma: no cover - refused first
+        raise AssertionError("the app ran without a loop")
+
+    async def receive() -> dict[str, Any]:  # pragma: no cover - refused first
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(_message: Any) -> None:  # pragma: no cover - refused first
+        return None
+
+    scope = {"type": "http", "headers": [(b"content-length", b"10")]}
+    step = module.DrainUnreadBody(never_called)(scope, receive, send)
+    with pytest.raises(RuntimeError, match="needs a running asyncio event loop"):
+        step.send(None)
+    step.close()

@@ -17,6 +17,9 @@ part of the request body is still unread:
 - if the rest does not arrive within `wait_seconds` (a client that stalls), the answer
   goes out with `Connection: close` too.
 
+The wrapper runs only inside a running asyncio event loop, as uvicorn gives; outside
+one it refuses at once with a message saying so, rather than hang.
+
 The wrapper never reads ahead of the app and never buffers: a route that reads its own
 body reads it exactly as before, with no limit added. It wraps `receive`, so every piece
 of the body is counted whoever reads it, and the limit is on the total seen.
@@ -84,6 +87,12 @@ class DrainUnreadBody:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            raise RuntimeError(
+                "DrainUnreadBody needs a running asyncio event loop, as uvicorn gives"
+            ) from None
         wait = DEFAULT_WAIT_SECONDS if self.wait_seconds is None else self.wait_seconds
         await _Exchange(self.app, self.limit, wait, scope, receive, send).run()
 
