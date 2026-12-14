@@ -220,6 +220,7 @@ opt-in, against a real console (`tests/growth/test_growth_real_console.py`, whic
 skips unless given an unpacked console pack, its venv's python and a folder on a
 second volume).
 
-Checked against a pre-release build of onetrace-console 1.2 (dev1) on 14 Dec
-2026, with a virtual second volume; 6 of 7 walks run, E2 against the stand-in
-only.
+Checked against onetrace-console 1.2.0, as released on PyPI, on 14 Dec 2026,
+with a virtual second volume; 6 of 7 walks run, E2 against the stand-in only.
+In 1.2.0 a person's answers were given from the command line (`onetrace-console
+admin growth decide`); console 1.3 adds screen B for them.
