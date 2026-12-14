@@ -584,7 +584,7 @@ def test_a_reclamation_row_is_sealed_and_hinted_under_the_same_version(
     """
     from datetime import timedelta
 
-    from onedoor.guardrail.preimage import MAGIC
+    from onedoor.guardrail.preimage import VERSION_8, row_hash_of
 
     _policies(conn)
     _enable(conn)
@@ -601,12 +601,14 @@ def test_a_reclamation_row_is_sealed_and_hinted_under_the_same_version(
     ).fetchall()
     assert reclaimed, "the fixture must actually reclaim a reservation"
     for row in reclaimed:
-        # Compared against MAGIC -- the constant that ACTUALLY seals -- rather than
-        # against a second name for it. The defect was two places disagreeing about one
-        # fact, so the witness compares the hint to the sealing bytes themselves.
-        assert str(row["preimage_version"]).encode("ascii") == MAGIC, (
+        # Since /9 each row is sealed by its own version, chosen row by row; a reclamation
+        # row carries no agent identity, so it is sealed /8. The defect was two places
+        # disagreeing about one fact, so the witness also recomputes the hash under the
+        # version the hint names.
+        assert str(row["preimage_version"]).encode("ascii") == VERSION_8.encode("ascii"), (
             "a reclamation row's hint does not name the version that sealed it"
         )
+        assert row_hash_of(row) == row["row_hash"]
     assert chain.verify_chain(conn).sound, (
         "reclamation rows must verify like any other — they are ledger events too"
     )

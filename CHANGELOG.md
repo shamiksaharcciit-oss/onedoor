@@ -5,6 +5,28 @@ onedoor is the reference implementation of the AADP Internet-Draft
 [CONFORMANCE.md](CONFORMANCE.md). The ticket-by-ticket plan is kept privately,
 not in this repository.
 
+## 0.16.0 — Unreleased
+
+### Added
+
+A decide key can carry an outside agent identity, bound once when an admin creates the
+key in the management UI, and kept on rotation. onedoor copies it from the key store into
+every decision made with that key, as `agent_identity_json` in the decision row and the
+export. It is **recorded, not verified**: onedoor checks no token and asks no issuer, and
+never records a token. The members follow onetrace's receipt design for an agent identity
+(`profile`, `issuer`, `subject`, optionally `tenant`, `on_behalf_of` and `more`, with
+`source` always `configuration`). An identity sent in a request body is ignored. A grown
+node's key, an environment key and an in-process decision carry none. Bad input at
+creation is refused by name, with nothing written; the binding can't be changed
+afterwards (create a new key instead).
+
+### Changed
+
+The row preimage gains `/9`, which hashes `agent_identity_json`. The version is chosen
+per row: a row with an agent identity is sealed `/9`; a row without one is sealed `/8`,
+byte for byte as in 0.15, so its `row_hash`, its `decision_digest` and every
+`decision_ref` already issued for it are unchanged (`docs/row-preimage.md` §7).
+
 ## 0.15.0 — Unreleased
 
 ### Added

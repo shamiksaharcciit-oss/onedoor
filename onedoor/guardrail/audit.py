@@ -230,8 +230,13 @@ def _stamp_chain(conn: sqlite3.Connection, values: dict[str, object], tip: _Tip)
     # The hint being self-authenticating is what turned a silent forgery into a loud
     # failure -- "a lying hint produces detection, not confusion", working
     # exactly as ruled, with us as the liar.
-    values["preimage_version"] = preimage_module.CURRENT_VERSION
-    digest = preimage_module.row_hash(values)
+    #
+    # Since `/9` (onedoor 0.16) the version is chosen from the row's own fields: `/9` for a
+    # row carrying an agent identity, `/8` otherwise, so a row without one is sealed
+    # exactly as 0.15 sealed it (`preimage.version_for`).
+    version = preimage_module.version_for(values)
+    values["preimage_version"] = version
+    digest = preimage_module.row_hash(values, version)
     values["row_hash"] = digest
     _sign(conn, values)
     # The four content-addressed digests (ND-017 / M1). Computed at write time because
@@ -337,6 +342,7 @@ _INSERT_COLUMNS: tuple[str, ...] = (
     "resume_digest_actual",
     "permit_jti",
     "resume_key_principal_mismatch",
+    "agent_identity_json",
     "untrusted_matched_json",
     "unlisted_matched_json",
     "sequence_events_considered",
@@ -412,6 +418,7 @@ def append(
     resume_digest_actual: str | None = None,
     permit_jti: str | None = None,
     resume_key_principal_mismatch: bool | None = None,
+    agent_identity_json: str | None = None,
     resume_thread_id: str | None = None,
     resume_tool_call_id: str | None = None,
     packet_digest: str | None = None,
@@ -452,6 +459,7 @@ def append(
         resume_digest_actual=resume_digest_actual,
         permit_jti=permit_jti,
         resume_key_principal_mismatch=resume_key_principal_mismatch,
+        agent_identity_json=agent_identity_json,
         resume_thread_id=resume_thread_id,
         resume_tool_call_id=resume_tool_call_id,
         packet_digest=packet_digest,
@@ -510,6 +518,7 @@ def _row_values(
     resume_digest_actual: str | None = None,
     permit_jti: str | None = None,
     resume_key_principal_mismatch: bool | None = None,
+    agent_identity_json: str | None = None,
     resume_thread_id: str | None = None,
     resume_tool_call_id: str | None = None,
     packet_digest: str | None = None,
@@ -655,6 +664,11 @@ def _row_values(
             # and `True`, never `False`, for the one it does -- absent means it did
             # not happen, never "checked and clear".
             "resume_key_principal_mismatch": resume_key_principal_mismatch,
+            # The outside identity bound to the decide key (migration `0065`, onedoor
+            # 0.16), copied from the key store at decide time and never from the request:
+            # recorded, not verified. `None` for every row whose key has no binding, and
+            # for every row before `0065`. A row carrying it is sealed `/9`.
+            "agent_identity_json": agent_identity_json,
             # Set only on an `exec_intent` row the caller gave a resume key for
             # (migration `0054`) -- a later call at the same key can then find an
             # unresolved intent (no matching `exec_result` yet) and hold rather

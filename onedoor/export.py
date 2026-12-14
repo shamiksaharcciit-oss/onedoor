@@ -22,6 +22,10 @@ A ``<file>.sha256`` is written beside the export, one line, in the form
 Read-only against the store. See ``docs/EXPORT.md`` for the field list, their
 meanings, and the ordering guarantee.
 
+**An agent identity is recorded, not verified.** A row made with a decide key an admin
+bound to an outside identity carries it as ``agent_identity_json``: what the key was
+registered as, copied from the key store. onedoor checks no token and asks no issuer.
+
 **Growth decisions are not in this export.** They are not rows of ``actions_audit``;
 their source is the growth record, exported by ``python -m onedoor.growth export``.
 """
@@ -36,6 +40,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from onedoor.decision_digest import canonical_row_json, canonical_row_record
+from onedoor.service.agent_identity import RECORDED_NOT_VERIFIED
 from onedoor.store.clock import from_iso
 from onedoor.store.db import Database
 
@@ -86,6 +91,10 @@ GROWTH_NOT_HERE = (
 growth decisions are. The file itself carries no header: every line is a row, and
 readers such as `onedoor.decision_ref.check` read every line as one."""
 
+AGENT_IDENTITY_NOTE = RECORDED_NOT_VERIFIED
+"""Printed after every export for the same reason: what `agent_identity_json` is, and
+that onedoor did not verify it."""
+
 
 def _parse_since(text: str) -> datetime:
     dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
@@ -100,7 +109,9 @@ def main(argv: list[str] | None = None) -> int:
         description=(
             "Export actions_audit as one JSON object per line. Read-only. Growth decisions "
             "are not in this export: their source is the growth record, exported by "
-            "`python -m onedoor.growth export`."
+            "`python -m onedoor.growth export`. agent_identity_json, where a row has it, is "
+            "the outside identity an admin registered for the decide key: recorded, not "
+            "verified."
         ),
     )
     parser.add_argument(
@@ -126,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
         conn.close()
     print(f"wrote {count} row(s) to {args.out} ({args.out.name}.sha256 alongside)")
     print(GROWTH_NOT_HERE)
+    print(AGENT_IDENTITY_NOTE)
     return 0
 
 

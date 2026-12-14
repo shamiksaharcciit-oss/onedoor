@@ -47,8 +47,11 @@ VERSION_5 = "onedoor/row-preimage/5"
 VERSION_6 = "onedoor/row-preimage/6"
 VERSION_7 = "onedoor/row-preimage/7"
 VERSION_8 = "onedoor/row-preimage/8"
-CURRENT_VERSION = VERSION_8
-"""What new rows are sealed under.
+VERSION_9 = "onedoor/row-preimage/9"
+CURRENT_VERSION = VERSION_9
+"""The newest version, and what a row carrying `/9`'s field is sealed under. Since `/9`
+a new row is sealed under the version its own fields need (`version_for`), not always
+this one: see `/9` below.
 
 `/2` adds `approval_ref_status` to the hash (ND-009): the field records *why*
 an approval did or did not authorise an action, so flipping `expired` to `honored` is
@@ -99,10 +102,20 @@ it after the row was sealed could erase the evidence that a differently
 edit `resume_digest_expected`/`resume_digest_actual` guard against for a
 mismatched resume. Not excluded, for the same reason: set in the same
 `INSERT`, nothing circular or later about it.
+
+`/9` adds `agent_identity_json` (migration `0065`, onedoor 0.16): the outside identity an
+admin bound to the decide key, copied into the row from the key store at decide time.
+An attacker who could edit it after the row was sealed could rewrite which agent a
+decision is recorded as made for. **Chosen per row:** a row with the field set is sealed
+`/9`; a row without it is sealed `/8`, byte for byte as before, so every row a deployment
+without bindings writes keeps its 0.15 hash and its `decision_digest`. A `/9` row never
+has the field absent, and an `/8` row never has it set.
 """
 
 MAGIC = CURRENT_VERSION.encode("ascii")
-"""Domain separation, and the AUTHORITATIVE version statement.
+"""The newest version's magic string. Since `/9` it is not what seals every row: each row
+is sealed by its own version, chosen row by row (`version_for`), and that version's
+string is the row's magic -- domain separation, and the AUTHORITATIVE version statement.
 
 The version lives *inside* the preimage, which is what makes the `preimage_version`
 column a self-authenticating hint rather than a second source of truth: a row claiming
@@ -215,7 +228,14 @@ answers the caller as though it found nothing (see the design note for this
 version).
 """
 
-FIELD_ORDER = FIELD_ORDER_V8
+FIELD_ORDER_V9: tuple[str, ...] = (*FIELD_ORDER_V8, "agent_identity_json")
+"""`/9` appends rather than inserts, same precedent as `/7` -> `/8`.
+
+`agent_identity_json` is hashed because it is the fact a row states about which agent the
+decision was made for (see `/9` above). Only rows that carry it are sealed `/9`.
+"""
+
+FIELD_ORDER = FIELD_ORDER_V9
 """What `row_hash()` uses by default: the current version's order."""
 
 FIELD_ORDERS: dict[str, tuple[str, ...]] = {
@@ -227,6 +247,7 @@ FIELD_ORDERS: dict[str, tuple[str, ...]] = {
     VERSION_6: FIELD_ORDER_V6,
     VERSION_7: FIELD_ORDER_V7,
     VERSION_8: FIELD_ORDER_V8,
+    VERSION_9: FIELD_ORDER_V9,
 }
 """Every version this build can verify.
 
@@ -396,6 +417,12 @@ def preimage(values: dict[str, object], version: str = CURRENT_VERSION) -> bytes
     if missing:
         raise KeyError(f"preimage is missing declared fields: {missing}")
     return version.encode("ascii") + b"".join(encode_field(values[name]) for name in order)
+
+
+def version_for(values: dict[str, object]) -> str:
+    """The version a new row is sealed under: `/9` when it carries `agent_identity_json`,
+    `/8` otherwise -- so a row with no agent identity is sealed exactly as 0.15 sealed it."""
+    return VERSION_9 if values.get("agent_identity_json") is not None else VERSION_8
 
 
 def row_hash(values: dict[str, object], version: str = CURRENT_VERSION) -> str:

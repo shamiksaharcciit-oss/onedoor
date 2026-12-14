@@ -85,6 +85,7 @@ def test_export_round_trips_every_row(
         assert row.pop("packet_format") is None
         assert row.pop("basis") is None
         assert row.pop("renderer") is None
+        assert row.pop("agent_identity_json") is None
 
     out = tmp_path / "export.jsonl"
     count = write_export(conn, out)

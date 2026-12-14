@@ -71,6 +71,13 @@ WHEN old.principal IS NOT new.principal
 BEGIN SELECT RAISE(ABORT, 'a key''s principal name is set once and never edited'); END;
 """
 
+_AGENT_IDENTITY_SQL = """
+CREATE TRIGGER IF NOT EXISTS service_keys_agent_identity_set_once
+BEFORE UPDATE OF agent_identity_json ON service_keys
+WHEN old.agent_identity_json IS NOT new.agent_identity_json
+BEGIN SELECT RAISE(ABORT, 'a key''s agent identity is bound once, at creation, and never rebound or edited; to change it, create a new key'); END;
+"""
+
 
 def validate_principal(name: str) -> None:
     """Raises `KeyStoreError` for a name that is not a usable principal name."""
@@ -97,6 +104,7 @@ class StoredKey:
     created_at: str
     revoked_at: str | None
     principal: str | None = None
+    agent_identity_json: str | None = None
 
     @property
     def active(self) -> bool:
@@ -114,7 +122,11 @@ def open_store(db_path: str, *, check_same_thread: bool = True) -> sqlite3.Conne
     if "principal" not in columns:
         # Additive (onedoor 0.15): every existing key keeps working, unnamed.
         conn.execute("ALTER TABLE service_keys ADD COLUMN principal TEXT")
+    if "agent_identity_json" not in columns:
+        # Additive (onedoor 0.16): every existing key keeps working, with no binding.
+        conn.execute("ALTER TABLE service_keys ADD COLUMN agent_identity_json TEXT")
     conn.executescript(_PRINCIPAL_SQL)
+    conn.executescript(_AGENT_IDENTITY_SQL)
     return conn
 
 
@@ -126,6 +138,9 @@ def _row_to_key(row: sqlite3.Row) -> StoredKey:
         created_at=row["created_at"],
         revoked_at=row["revoked_at"],
         principal=row["principal"] if "principal" in row.keys() else None,
+        agent_identity_json=(
+            row["agent_identity_json"] if "agent_identity_json" in row.keys() else None
+        ),
     )
 
 
@@ -189,6 +204,7 @@ class KeyStore:
         label: str,
         principal: str | None = None,
         raw_key: str | None = None,
+        agent_identity_json: str | None = None,
     ) -> tuple[StoredKey, str]:
         """The write a create goes through -- but never called directly by
         a UI route: `onedoor.ui.key_admin.create_key` calls this only
@@ -199,21 +215,28 @@ class KeyStore:
         class's.
 
         `principal` (onedoor 0.15): a decide key's principal name, set here once and
-        never edited; only a decide key may carry one."""
+        never edited; only a decide key may carry one.
+
+        `agent_identity_json` (onedoor 0.16): the outside identity bound to a decide key,
+        already validated by `onedoor.service.agent_identity.binding_json`. Bound here,
+        once; the trigger refuses any later change. Recorded, not verified."""
         if role not in ROLES:
             raise KeyStoreError(f"{role!r} is not a known key role: {ROLES}")
         if principal is not None:
             if role != "decide":
                 raise KeyStoreError("only a decide key carries a principal name")
             validate_principal(principal)
+        if agent_identity_json is not None and role != "decide":
+            raise KeyStoreError("only a decide key carries an agent identity")
         raw_key = raw_key if raw_key is not None else self.new_raw_key()
         key_id = secrets.token_hex(8)
         hash_hex = keys.verification_hash(raw_key, self._secret)
         now = _now_iso()
         self._conn.execute(
-            "INSERT INTO service_keys (key_id, hash_hex, role, label, created_at, principal) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (key_id, hash_hex, role, label, now, principal),
+            "INSERT INTO service_keys "
+            "(key_id, hash_hex, role, label, created_at, principal, agent_identity_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (key_id, hash_hex, role, label, now, principal, agent_identity_json),
         )
         stored = self.get(key_id)
         if stored is None:  # pragma: no cover - the insert above just committed
@@ -232,6 +255,19 @@ class KeyStore:
             ).fetchone()
         return None if row is None else row["principal"]
 
+    def agent_identity_for(self, raw_key: str) -> str | None:
+        """The agent identity bound to the ACTIVE decide key `raw_key` is, as stored (the
+        canonical JSON of a one-entry list), or None: no such key, or a key with no
+        binding. Read fresh, like `check()`. Recorded at creation, not verified."""
+        hash_hex = keys.verification_hash(raw_key, self._secret)
+        with self._check_lock:
+            row = self._conn.execute(
+                "SELECT agent_identity_json FROM service_keys WHERE hash_hex = ? "
+                "AND role = 'decide' AND revoked_at IS NULL",
+                (hash_hex,),
+            ).fetchone()
+        return None if row is None else row["agent_identity_json"]
+
     def revoke_and_insert_new_key(
         self, key_id: str, *, role: str, label: str, raw_key: str | None = None
     ) -> tuple[StoredKey, str]:
@@ -247,8 +283,14 @@ class KeyStore:
             (_now_iso(), key_id),
         )
         # The principal name is kept on rotation: one principal, one name, across its keys.
+        # So is the agent identity (onedoor 0.16): rotation changes the secret, not who
+        # the key was registered as.
         return self.insert_new_key(
-            role=role, label=label, principal=existing.principal, raw_key=raw_key
+            role=role,
+            label=label,
+            principal=existing.principal,
+            raw_key=raw_key,
+            agent_identity_json=existing.agent_identity_json,
         )
 
     def revoke(self, key_id: str) -> None:

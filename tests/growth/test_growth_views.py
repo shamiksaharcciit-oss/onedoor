@@ -36,7 +36,7 @@ ACTIONS_AUDIT_COLUMNS = (
     "plan_consumed_count_after", "plan_consumed_amount_after", "approvers_json",
     "escalated_to", "escalated_at", "resume_key_principal_mismatch", "resume_thread_id",
     "resume_tool_call_id", "packet_digest", "packet_format", "basis", "renderer",
-    "unlisted_matched_json",
+    "unlisted_matched_json", "agent_identity_json",
 )  # fmt: skip
 """The audit table as 0.15 found it. Growth adds nothing to it."""
 
@@ -97,7 +97,11 @@ def test_the_audit_table_and_its_row_preimage_are_unchanged_and_never_written(
 ) -> None:
     columns = tuple(r[1] for r in dep.conn.execute("PRAGMA table_info(actions_audit)"))
     assert columns == ACTIONS_AUDIT_COLUMNS
-    assert preimage.CURRENT_VERSION == "onedoor/row-preimage/8"
+    assert preimage.CURRENT_VERSION == "onedoor/row-preimage/9"
+    assert preimage.version_for({}) == "onedoor/row-preimage/8"
+    assert preimage.version_for({"agent_identity_json": '[{"profile":"other"}]'}) == (
+        "onedoor/row-preimage/9"
+    )
     before = _audit_rows(dep)
     _a_permit_and_a_refusal(dep)
     _studio_history(dep, tmp_path)

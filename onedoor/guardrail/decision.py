@@ -194,6 +194,7 @@ def decide_and_reserve(
     consumes_approval: int | None = None,
     thread_id: str | None = None,
     tool_call_id: str | None = None,
+    agent_identity_json: str | None = None,
 ) -> ActionResult | PermittedIntent:
     """Phase A: evaluate the ordered checks; reserve caps; record intent.
 
@@ -225,6 +226,13 @@ def decide_and_reserve(
     resume-key index before creating a new approval -- see `_decide_and_reserve`.
     `None`/`None` (every caller before this parameter existed, and every caller with
     no such concept) behaves exactly as before: an ordinary, unconditional create.
+
+    `agent_identity_json` (onedoor 0.16): the outside identity bound to the caller's
+    decide key, as the key store holds it -- read by the caller of this function from
+    the key store, never from `request`, which the asker writes. Written on every row
+    this call writes; a row carrying it is sealed under row preimage `/9`. Recorded,
+    not verified. `None` for a key with no binding, a node key, an environment key, and
+    every in-process caller: those rows are sealed `/8` exactly as before.
     """
     consumed: list[int] = []
     outcome = _decide_and_reserve(
@@ -240,6 +248,7 @@ def decide_and_reserve(
         consumed=consumed,
         thread_id=thread_id,
         tool_call_id=tool_call_id,
+        agent_identity_json=agent_identity_json,
     )
     audit_id = outcome.intent_audit_id if isinstance(outcome, PermittedIntent) else outcome.audit_id
     for approval_id in consumed:
@@ -281,6 +290,7 @@ def _decide_and_reserve(
     consumed: list[int],
     thread_id: str | None = None,
     tool_call_id: str | None = None,
+    agent_identity_json: str | None = None,
 ) -> ActionResult | PermittedIntent:
     """The body of :func:`decide_and_reserve`, which documents every parameter.
 
@@ -432,6 +442,8 @@ def _decide_and_reserve(
             kwargs.setdefault("basis", resumed_basis)
             kwargs.setdefault("renderer", resumed_renderer)
             kwargs.setdefault("approval_id", resumed_approval_id)
+            # onedoor 0.16: the decide key's bound identity, on every row this call writes.
+            kwargs.setdefault("agent_identity_json", agent_identity_json)
             return audit.append(conn, request, decision_obj, kind=kind, now=now, **kwargs)  # type: ignore[arg-type]
 
         # 2. POLICY LOOKUP / DEFAULT-DENY.

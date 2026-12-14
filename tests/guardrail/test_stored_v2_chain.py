@@ -26,7 +26,7 @@ from onedoor.guardrail import chain
 from onedoor.guardrail.decision import PermittedIntent, decide_and_reserve
 from onedoor.guardrail.executor import EngineConfig
 from onedoor.guardrail.models import ActionRequest, Source
-from onedoor.guardrail.preimage import CURRENT_VERSION, VERSION_2
+from onedoor.guardrail.preimage import VERSION_2, VERSION_8
 from onedoor.store.db import Database
 from tests.conftest import FROZEN_NOW
 
@@ -109,7 +109,7 @@ def test_the_stored_chain_continues_into_3_and_the_mixed_chain_verifies(
                 "SELECT preimage_version FROM actions_audit WHERE seq IS NOT NULL"
             )
         }
-        assert versions == {VERSION_2, CURRENT_VERSION}, (
+        assert versions == {VERSION_2, VERSION_8}, (
             "the fixture must actually span both the stored version and today's"
         )
     finally:

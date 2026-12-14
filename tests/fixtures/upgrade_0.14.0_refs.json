@@ -1,0 +1,16 @@
+[
+  {
+    "format": "onedoor-decision-ref/1",
+    "request_id": "0f14a001-0000-4000-8000-000000000001",
+    "decision_digest": "sha256:6aa624c69a048f6150d94edf49d54ad298760998d064003e06f3d6f1c530179e",
+    "verdict": "permit",
+    "issuer": "https://onedoor.example/upgrade-fixture-0.14.0"
+  },
+  {
+    "format": "onedoor-decision-ref/1",
+    "request_id": "0f14a001-0000-4000-8000-000000000002",
+    "decision_digest": "sha256:de6ea25ae80b353f8783ee3fdcd56e7a5733e8c21f6b69d0b8aa951f80b9c0af",
+    "verdict": "deny",
+    "issuer": "https://onedoor.example/upgrade-fixture-0.14.0"
+  }
+]

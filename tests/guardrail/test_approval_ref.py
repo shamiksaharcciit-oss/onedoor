@@ -431,7 +431,7 @@ def test_a_sealed_row_carries_the_version_that_sealed_it(
 ) -> None:
     """And the other half: where there IS a seal, the hint names it."""
     from onedoor.guardrail import chain
-    from onedoor.guardrail.preimage import CURRENT_VERSION
+    from onedoor.guardrail.preimage import VERSION_8
 
     _tier3(conn)
     with tx(conn):
@@ -441,7 +441,7 @@ def test_a_sealed_row_carries_the_version_that_sealed_it(
         "SELECT preimage_version, row_hash FROM actions_audit ORDER BY id DESC LIMIT 1"
     ).fetchone()
     assert row["row_hash"] is not None
-    assert row["preimage_version"] == CURRENT_VERSION
+    assert row["preimage_version"] == VERSION_8
 
 
 def test_the_status_is_inside_the_hash(conn: Connection, config: EngineConfig) -> None:

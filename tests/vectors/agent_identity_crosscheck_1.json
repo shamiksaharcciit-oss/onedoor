@@ -1,0 +1,106 @@
+{
+  "about": "onedoor decision row vs onetrace receipt, agent_identity.md section 4: compared on issuer, tenant and subject, as case-sensitive strings. onedoor's entry is what onedoor records for the admin's binding (recorded, not verified; source configuration; no tokens). Documentation-style example values only.",
+  "cases": [
+    {
+      "name": "same agent",
+      "onedoor_binding": {
+        "issuer": "https://login.example.com/00000000-0000-4000-8000-0000000000aa/v2.0",
+        "profile": "entra-agent-id",
+        "subject": "00000000-0000-4000-8000-0000000000bb",
+        "tenant": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "onedoor_entry": {
+        "issuer": "https://login.example.com/00000000-0000-4000-8000-0000000000aa/v2.0",
+        "profile": "entra-agent-id",
+        "source": "configuration",
+        "subject": "00000000-0000-4000-8000-0000000000bb",
+        "tenant": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "outcome": "agrees",
+      "receipt_entry": {
+        "issuer": "https://login.example.com/00000000-0000-4000-8000-0000000000aa/v2.0",
+        "profile": "entra-agent-id",
+        "source": "the issuer",
+        "subject": "00000000-0000-4000-8000-0000000000bb",
+        "tenant": "00000000-0000-4000-8000-0000000000aa",
+        "tokens": [
+          {
+            "claim": "uti",
+            "id": "00000000-0000-4000-8000-0000000000dd",
+            "kind": "access"
+          }
+        ]
+      }
+    },
+    {
+      "name": "different subject",
+      "onedoor_binding": {
+        "issuer": "https://login.example.com/00000000-0000-4000-8000-0000000000aa/v2.0",
+        "profile": "entra-agent-id",
+        "subject": "00000000-0000-4000-8000-0000000000bb",
+        "tenant": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "onedoor_entry": {
+        "issuer": "https://login.example.com/00000000-0000-4000-8000-0000000000aa/v2.0",
+        "profile": "entra-agent-id",
+        "source": "configuration",
+        "subject": "00000000-0000-4000-8000-0000000000bb",
+        "tenant": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "outcome": "contradicts",
+      "receipt_entry": {
+        "issuer": "https://login.example.com/00000000-0000-4000-8000-0000000000aa/v2.0",
+        "profile": "entra-agent-id",
+        "source": "the issuer",
+        "subject": "00000000-0000-4000-8000-0000000000ee",
+        "tenant": "00000000-0000-4000-8000-0000000000aa",
+        "tokens": [
+          {
+            "claim": "uti",
+            "id": "00000000-0000-4000-8000-0000000000dd",
+            "kind": "access"
+          }
+        ]
+      }
+    },
+    {
+      "name": "onedoor has no binding",
+      "onedoor_binding": null,
+      "onedoor_entry": null,
+      "outcome": "could not check",
+      "receipt_entry": {
+        "issuer": "https://login.example.com/00000000-0000-4000-8000-0000000000aa/v2.0",
+        "profile": "entra-agent-id",
+        "source": "the issuer",
+        "subject": "00000000-0000-4000-8000-0000000000bb",
+        "tenant": "00000000-0000-4000-8000-0000000000aa",
+        "tokens": [
+          {
+            "claim": "uti",
+            "id": "00000000-0000-4000-8000-0000000000dd",
+            "kind": "access"
+          }
+        ]
+      }
+    },
+    {
+      "name": "the receipt has none",
+      "onedoor_binding": {
+        "issuer": "https://login.example.com/00000000-0000-4000-8000-0000000000aa/v2.0",
+        "profile": "entra-agent-id",
+        "subject": "00000000-0000-4000-8000-0000000000bb",
+        "tenant": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "onedoor_entry": {
+        "issuer": "https://login.example.com/00000000-0000-4000-8000-0000000000aa/v2.0",
+        "profile": "entra-agent-id",
+        "source": "configuration",
+        "subject": "00000000-0000-4000-8000-0000000000bb",
+        "tenant": "00000000-0000-4000-8000-0000000000aa"
+      },
+      "outcome": "could not check",
+      "receipt_entry": null
+    }
+  ],
+  "vector": "agent-identity-crosscheck/1"
+}
