@@ -40,6 +40,7 @@ from onedoor.growth.admin import event_id_for
 from onedoor.growth.console import ConsoleClient
 from onedoor.growth.policy import WorkflowGrowth
 from onedoor.growth.sync import WithStore, set_state
+from onedoor.guardrail import killswitch
 from onedoor.store.clock import now_utc, to_iso
 
 log = logging.getLogger("onedoor.growth.answers")
@@ -276,8 +277,37 @@ def poll(config: WorkflowGrowth, client: ConsoleClient, with_store: WithStore) -
             _note(with_store, workflow, request_id, status, final=False)
     for _order, propose, ratifier in sorted(yeses, key=lambda y: y[0]):
 
-        def write(conn: sqlite3.Connection, p: dict[str, Any] = propose, r: str = ratifier) -> None:
+        def write(conn: sqlite3.Connection, p: dict[str, Any] = propose, r: str = ratifier) -> bool:
+            # The kill switch refuses every growth step but a removal, a person's yes
+            # included: while it is engaged such a yes is not written (interface 0.4 §7).
+            if p["kind"] not in checker.SHRINKING and killswitch.is_engaged(conn):
+                return False
             write_answer(conn, config, p, r)
             note_state(conn, workflow, p["event_id"], "yes", final=False)
+            return True
 
-        with_store(write)
+        if not with_store(write) and not _close_under_the_kill_switch(
+            client, with_store, workflow, propose["event_id"]
+        ):
+            return
+
+
+def _close_under_the_kill_switch(
+    client: ConsoleClient, with_store: WithStore, workflow: str, request_id: str
+) -> bool:
+    """Close at the console a yes the kill switch refuses: never queued for the switch's
+    release, so the request reads `closed` (`not_written`) and govern() asks again later if
+    its grounds still hold. False if the round must end (the console unreachable or
+    refusing), as for any other console answer."""
+    closed = client.close(
+        request_id, "the kill switch is engaged: growth other than removal is refused"
+    )
+    if closed.kind == "outage":
+        with_store(lambda c: set_state(c, workflow, "reduced"))
+        return False
+    if closed.kind == "stopped":
+        _stop(with_store, workflow, closed.reason)
+        return False
+    state = str(closed.body.get("state"))
+    _note(with_store, workflow, request_id, state, final=state in FINAL_STATES)
+    return True

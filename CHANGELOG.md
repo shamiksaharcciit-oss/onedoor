@@ -82,6 +82,14 @@ lets the requester, and only the requester, withdraw its own request, and `GET
 /v1/growth/{workflow}/graph` gives the live graph, its open requests and the
 workflow's state.
 
+The graph also gives each grown node's `strategy` where its spawn carried one,
+each open request's `request` (what it is for), and whether the kill switch is
+engaged, beside the workflow's state rather than folded into it: the switch
+passes removals and a stop does not. While the switch is engaged, a person's
+yes to anything but a removal is not written: onedoor closes the request at the
+console as `not_written`, it reads `closed`, and nothing waits for the switch's
+release.
+
 ### Changed
 
 Earlier notes use 'audited by use' and 'independent checker/implementation' for

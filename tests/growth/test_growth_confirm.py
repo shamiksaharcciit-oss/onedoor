@@ -371,6 +371,7 @@ def test_the_graph_names_installed_nodes_and_open_requests(s: Setup) -> None:
             "request_id": request_id,
             "kind": "spawn",
             "node_id": checker.node_id_for(request_id),
+            "request": "grow:pdf",
             "request_grounds": "handbook-2",
         }
     ]

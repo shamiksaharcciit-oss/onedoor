@@ -384,11 +384,15 @@ def node_gate(
 
 
 def graph_view(conn: sqlite3.Connection, workflow: str) -> dict[str, Any]:
-    """The live graph as oneLoop builds its topology from it (interface 0.2 §7): each
+    """The live graph as oneLoop builds its topology from it (interface 0.4 §7): each
     node's id, type, status, privilege, its installed name (from its spawn's
-    `payload.installed`) and the class it specialises (`payload.specialises`); the open
-    confirm-tier requests; and the workflow's state."""
+    `payload.installed`), the class it specialises (`payload.specialises`) and its
+    `strategy`, each only where its spawn carried one; the open confirm-tier requests with
+    what each is for (`payload.request`); the workflow's state; and whether the kill switch
+    is engaged, beside the state and not folded into it: the switch passes removals, a stop
+    does not."""
     from onedoor.growth import answers as growth_answers
+    from onedoor.guardrail import killswitch
 
     births: dict[str, dict[str, Any]] = {}
     for row in conn.execute(
@@ -414,12 +418,15 @@ def graph_view(conn: sqlite3.Connection, workflow: str) -> dict[str, Any]:
             node["installed"] = birth["installed"]
         if "specialises" in birth:
             node["specialises"] = birth["specialises"]
+        if "strategy" in birth:
+            node["strategy"] = birth["strategy"]
         nodes.append(node)
     open_requests = [
         {
             "request_id": event["event_id"],
             "kind": event["kind"],
             "node_id": event["payload"].get("node_id"),
+            "request": event["payload"].get("request"),
             "request_grounds": event["payload"].get("request_grounds"),
         }
         for event, _position in growth_answers.open_requests(conn, workflow)
@@ -429,4 +436,5 @@ def graph_view(conn: sqlite3.Connection, workflow: str) -> dict[str, Any]:
         "nodes": nodes,
         "open_requests": open_requests,
         "state": "normal" if state_row is None else state_row["state"],
+        "kill_switch": killswitch.is_engaged(conn),
     }
