@@ -9,6 +9,13 @@ value. `params_json`, `payload_json` and `budget_json` are exported as the
 objects: the export shows what the row holds, not a redigested view of it. No
 field is invented that the row does not already carry, and none is dropped.
 
+**Growth decisions are not in this export.** They are not rows of
+`actions_audit`, its hash chain or its receipts. Their source is the growth
+record (see [growth-gate.md](growth-gate.md)), exported by
+`python -m onedoor.growth export`. The command says so when it finishes; the
+file itself carries no header, because every line is a row and readers read
+every line as one.
+
 A `<file>.sha256` is written alongside, one line, in the form `sha256sum`
 reads:
 

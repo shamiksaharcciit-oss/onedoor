@@ -90,6 +90,16 @@ yes to anything but a removal is not written: onedoor closes the request at the
 console as `not_written`, it reads `closed`, and nothing waits for the switch's
 release.
 
+Growth decisions show in the usual views. Studio's history and the viewer page
+each have a Growth decisions section, read straight from the growth record and
+labelled as coming from it: growth decisions are not rows of the audit log, its
+hash chain, its receipts or its export, and the views keep no copy. The audit
+export (`python -m onedoor.export`) says so and names the growth record's own
+export, `python -m onedoor.growth export`. The live-state page shows a read-only
+line per growth workflow: normal, reduced or stopped, with the anchor the
+console last agreed to, and the reason for a stop. The public page is
+docs/growth-gate.md.
+
 ### Changed
 
 Earlier notes use 'audited by use' and 'independent checker/implementation' for

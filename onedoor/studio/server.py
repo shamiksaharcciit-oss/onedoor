@@ -34,6 +34,7 @@ from html import escape
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs
 
+from onedoor.growth import view as growth_view
 from onedoor.guardrail import policy_loader
 from onedoor.guardrail.executor import EngineConfig
 from onedoor.store.clock import now_utc
@@ -1099,7 +1100,9 @@ def create_app(state: StudioState) -> Any:
         with state.lock:
             return shell.render(
                 body=screens.history_body(
-                    history.page(state.enforcer, filters), history.choices(state.enforcer)
+                    history.page(state.enforcer, filters),
+                    history.choices(state.enforcer),
+                    *growth_view.latest(state.enforcer),
                 ),
                 banner=banner_for(state),
                 tabs=tabs_for(state),
@@ -1168,6 +1171,7 @@ def create_app(state: StudioState) -> Any:
                 body=screens.live_body(
                     live.build(state.enforcer, state.config),
                     can_engage=can_engage,
+                    growth=growth_view.workflow_states(state.enforcer),
                     csrf_token=csrf_token,
                 ),
                 banner=banner_for(state),
