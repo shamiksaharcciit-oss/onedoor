@@ -18,6 +18,7 @@ cautionary notes, which is the whole point of the ticket:
 from __future__ import annotations
 
 import ast
+import os
 import re
 import subprocess
 import sys
@@ -40,6 +41,14 @@ PIPE_THEN_STATUS = re.compile(
     r"\|[^\n|]*\n?[^\n]*?\$\?"  # a pipe, then `$?` before the next blank line
 )
 FENCE = re.compile(r"```(?:bash|sh|shell|powershell|console)\n(.*?)```", re.S)
+
+# The fence stage's scan lives in a private checkout named by this variable. CI has no
+# such checkout, so there the stage must fail closed with exactly this line.
+FENCE_CHANNEL_ENV = "ONEDOOR_FENCE_CHANNEL"
+FENCE_FAIL_CLOSED = (
+    "FENCE GATE FAIL: the scan's checkout is missing or not clean "
+    "(ONEDOOR_FENCE_CHANNEL is not set)\n"
+)
 
 
 # --- 1. The trap itself -----------------------------------------------------------
@@ -171,10 +180,27 @@ def test_each_pattern_matches_its_own_gates_real_output(tmp_path: Path) -> None:
     into the failure next to it. An earlier version reported "the gate can never pass"
     whenever `mypy` had an error, which sent the reader hunting for a contract bug that
     was not there.
+
+    **The fence stage where no checkout is named.** Its scan lives in a private checkout
+    that CI does not have. With ONEDOOR_FENCE_CHANNEL unset the stage cannot pass by
+    design, so there this test checks that it fails closed: exit 1 and exactly the one
+    fixed line, which its own contract does not match. Where the variable names a
+    checkout, the fence stage is checked like every other stage, for real.
     """
     for g in gate.GATES:
         completed = _run(g, tmp_path)
         output = completed.stdout + completed.stderr
+        if g.name == "fence" and not os.environ.get(FENCE_CHANNEL_ENV):
+            assert completed.returncode == 1, (
+                f"with {FENCE_CHANNEL_ENV} unset the fence stage must exit 1, "
+                f"it exited {completed.returncode}: {output!r}"
+            )
+            assert output == FENCE_FAIL_CLOSED, (
+                f"with {FENCE_CHANNEL_ENV} unset the fence stage must print exactly "
+                f"{FENCE_FAIL_CLOSED!r}, it printed {output!r}"
+            )
+            assert not g.satisfied_by(output), "the fence contract matches its fail line"
+            continue
         if completed.returncode != 0:
             raise AssertionError(
                 f"the {g.name} gate is currently RED, so its contract could not be "

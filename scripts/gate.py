@@ -110,8 +110,17 @@ GATES: tuple[Gate, ...] = (
         r"PACKAGING PARITY OK",
         "build",
     ),
+    # The fence scan over the staged tree, with the private checkout named by
+    # ONEDOOR_FENCE_CHANNEL; it fails closed, never skips, when that checkout is
+    # missing or not clean (scripts/fence_gate.py).
+    Gate(
+        "fence",
+        (_PY, "-m", "scripts.fence_gate"),
+        r"FENCE GATE OK: [1-9]\d* text files scanned, 0 uncovered, 0 stale",
+        "onedoor",
+    ),
 )
-r"""The six gates, declared once.
+r"""The seven gates, declared once.
 
 **The contracts are patterns, not substrings, and that is the fifth proxy-for-contract
 instance being paid for.** The first draft of this table declared the tests gate as the
