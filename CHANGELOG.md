@@ -5,6 +5,16 @@ onedoor is the reference implementation of the AADP Internet-Draft
 [CONFORMANCE.md](CONFORMANCE.md). The ticket-by-ticket plan is kept privately,
 not in this repository.
 
+## 0.16.0 — Unreleased
+
+### Changed
+
+The module that loads an upstream policy file is now `onedoor.growth.upstream_policy`,
+and its class is `UpstreamPolicy`. The old import, `onedoor.growth.oneloop_policy`, no longer
+exists, and nothing stands in for it: code that imported it must import
+`onedoor.growth.upstream_policy` instead. A growth workflow's stored configuration and
+the policy file's format are unchanged.
+
 ## 0.15.0 — 2026-12-16
 
 ### Added
