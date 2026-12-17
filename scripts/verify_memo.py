@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-r"""Verify the integrity footer on a core memo.
+r"""Verify the integrity footer on a memo.
 
-Core memos carry an integrity footer from Response 008 onward. The preimage was
-ratified by Response 009 and is implemented here exactly as written, because a
+Memos carry an integrity footer from the protocol's start onward. The preimage was
+ratified with the footer's definition and is implemented here exactly as written, because a
 digest whose preimage each side guesses at is verifiable only by luck -- the third
 instance of that class in this programme, after E8 decimals and Q-11 uids:
 
@@ -16,11 +16,11 @@ instance of that class in this programme, after E8 decimals and Q-11 uids:
 
 Usage:
 
-    python -m scripts.verify_memo docs/from_core/*.md
+    python -m scripts.verify_memo <memo>.md ...
 
 Exit 0 if every memo carrying a footer verifies; 1 otherwise.
 
-Forward 003 clarified two readings of that definition, both binding:
+A later clarification settled two readings of that definition, both binding:
 
   - "trailing whitespace stripped" means trailing **ASCII** whitespace, byte-level:
     the set ` \t\n\r\f\v`. Text-semantics stripping never enters a preimage -- a body
@@ -37,20 +37,20 @@ Forward 003 clarified two readings of that definition, both binding:
 
 Four traps, all walked into rather than foreseen, all now regression-tested:
 
-1. FINAL line, not first match. Response 008 quotes its own footer format in its
+1. FINAL line, not first match. The footer's first memo quotes the footer format in its
    prose, so the marker occurs twice in that file. A first-match parser truncates
    body at the quotation and reports a mismatch indistinguishable from relay
-   corruption -- the worst diagnostic shape available. Response 009 amended the
+   corruption -- the worst diagnostic shape available. An amendment changed the
    definition to say FINAL for this reason.
-2. Two marker lines is MALFORMED, not a tie to break. Response 009 amended the
-   definition to anchor on the FINAL such line; Response 010 superseded that, because
+2. Two marker lines is MALFORMED, not a tie to break. That amendment anchored the
+   definition on the FINAL such line; a later one superseded it, because
    the forensics session's independent verifier *raised* on two markers instead. Two
    checkers disagreeing on the same file is the E005 defect class reproduced inside
    the memo protocol -- a receipt "verified" by one and invalid to the other. The
    grounding was already ours: ACJ rules duplicate keys `malformed`, never
    last-one-wins. Silently resolving an ambiguity the definition exists to close is
    the move this programme forbids everywhere else, and final-line anchoring was that
-   move. Mid-line quotations are fine and Response 008 depends on it.
+   move. Mid-line quotations are fine and the footer's first memo depends on it.
 3. A malformed footer is a FAILURE, never a skip. An earlier version of this script
    matched the footer with a regex anchored on `\n...\Z`, so a CRLF-corrupted memo
    did not match, fell through to "no footer", and was reported as predating the
@@ -58,13 +58,13 @@ Four traps, all walked into rather than foreseen, all now regression-tested:
    Absence of the marker means the file cannot be checked; presence of a marker that
    does not verify means "damaged", and the two must never collapse.
 5. Absence was reported as "predates the protocol", which is an INFERENCE this tool
-   cannot make. It was true of memos 001-006 and false the first time an unfootered
-   artifact arrived after the protocol started -- the Policy Studio design note, dated
-   2026-08-22, printed as though it were a 2026-08-20 file. Nothing was corrupted, but
+   cannot make. It was true of the earliest memos and false the first time an unfootered
+   artifact arrived after the protocol started -- the Policy Studio design note,
+   printed as though it predated the protocol. Nothing was corrupted, but
    the verdict asserted a fact about provenance from the absence of a footer, and a
    reader scanning the output would have filed a live gap under "expected". The tool
    now reports what it observed and leaves the question of whether that is expected to
-   `docs/from_core/INTEGRITY.md`, which records provenance per file.
+   the archive's `INTEGRITY.md`, which records provenance per file.
 
    **RULED: an artifact with no footer makes NO INTEGRITY CLAIM, and
    is therefore ABSENT** -- never rejected, which would punish the archive for being
@@ -75,9 +75,9 @@ Four traps, all walked into rather than foreseen, all now regression-tested:
    claim is provenance, and provenance lives in the sidecar beside a human who looked.
 4. Trailing CR/LF after the footer was tolerated. The footer was parsed as
    `raw[start:].rstrip(b"\r\n")`, which silently accepted any number of trailing
-   newline bytes -- a divergence from Forward 003 section 2 in the permissive
+   newline bytes -- a divergence from the clarification's second section in the permissive
    direction, found by probing the clause rather than by re-reading the code, and
-   escalated to core rather than quietly patched. Adding the check then moved
+   escalated to the protocol's owner rather than quietly patched. Adding the check then moved
    CRLF files onto a new branch and dropped the encoding diagnosis, so the hint now
    attaches to the *outcome* rather than to one route.
 """
@@ -115,7 +115,7 @@ def _marker_lines(raw: bytes) -> list[int]:
 
 
 def preimage(raw: bytes, footer_start: int) -> bytes:
-    """Response 009's ratified preimage. Strips ALL trailing whitespace, not just LF."""
+    """The ratified preimage. Strips ALL trailing whitespace, not just LF."""
     return raw[:footer_start].rstrip() + b"\n"
 
 
@@ -128,7 +128,7 @@ def verify(path: Path) -> Result:
         The hint used to hang off the digest-mismatch branch alone. Adding the
         trailing-byte check moved CRLF files onto a different branch,
         which silently dropped the diagnosis -- a diagnosability regression in the
-        very property core endorsed as the pattern. Attaching it to the outcome
+        very property endorsed as the pattern. Attaching it to the outcome
         rather than to one route is what makes it survive the next new branch.
         """
         if b"\r\n" in raw:
@@ -184,7 +184,7 @@ def verify(path: Path) -> Result:
 BEGIN_MARK = "<!-- BEGIN GENERATED digests"
 END_MARK = "<!-- END GENERATED digests -->"
 # Files in the archive directory that are OURS, not received. Excluded by NAME,
-# per Forward 001 -- and shared with tests/protocol/ so the generator and the
+# as the protocol asks -- and shared with tests/protocol/ so the generator and the
 # checker cannot drift apart about what counts as a memo.
 GENERATED_FILES = frozenset({"INTEGRITY.md"})
 

@@ -1,6 +1,6 @@
 """Compute (and write) `PACK_DIGEST`. `python -m scripts.pack_digest [--write]`.
 
-X-11: **digests are computed into documents by tooling, never retyped.** This is the
+**Digests are computed into documents by tooling, never retyped.** This is the
 tooling. It exists so that the constant in `onedoor/templates/__init__.py` is a value
 someone generated rather than a value someone believed, and so that
 `tests/templates/test_pack_identity.py` is comparing a generated number against the

@@ -16,8 +16,8 @@ says so, rather than reusing them without a word.
 **Which world you are in — currently answered, and it may change once before your pass.**
 
 **As it stands: section I is NOT part of this pass.** The model-proposer track measured
-0 of 11 against its own acceptance corpus on 2026-09-01 and does not ship in this release
-on that result. There is no Propose tab to look for, and its absence is correct rather
+0 of 11 against its own acceptance corpus in its acceptance run, and does not ship in this
+release on that result. There is no Propose tab to look for, and its absence is correct rather
 than a fault. **Your block is the 65–80 minutes below.**
 
 That answer can flip once, and only once. A fix is being attempted under three gates; if
@@ -660,4 +660,4 @@ Anything that does not match **Expect**. Also, and worth as much:
 Write it in your own words. Do not translate it into our vocabulary — the translation is
 our job, and something is usually lost in it.
 
-Integrity: sha256(body) = b40a2d3aadd050ca5c77b74d4fca3fb24c5d94633f60b37402b3dfdfe1990953
+Integrity: sha256(body) = c3ba1348f8734ba87a12489b0ac944ecc0e1f4c030b8d8de1cbdc3974bca097e

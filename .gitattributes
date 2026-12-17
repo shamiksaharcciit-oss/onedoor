@@ -46,19 +46,7 @@ reference/rederivable-manifest/** -text
 # or, worse, apply a subtly different hunk.
 patches/*.patch -text
 
-# The sender's own memo archive. Received data, same as the vendored artifact --
-# these files carry `Integrity: sha256(body) = <hex>` over their own
-# bytes, so version control joined their trust path the moment the footer shipped.
-# Prose was exempt only while nothing depended on its bytes; that ended retroactively.
-#
-# Found in review: this directory was falling under `* text=auto eol=lf` while
-# reference/ and patches/ were already fenced. Everything here is LF today so nothing
-# was corrupted, but the first CRLF memo would fail its own digest and present as THE
-# SENDER TRANSMITTING A BAD DIGEST -- the same tampering-shaped diagnosis as the
-# artifact, aimed at the wrong party.
-docs/from_core/** -text
-
-# The byte-preserving drop point for files arriving this way. Disk-copying is what
+# The byte-preserving drop point for received files. Disk-copying is what
 # finally delivered the file intact after two renderings of it arrived corrupted,
 # so this path is now part of the received-data trust path and is fenced before it is
 # used again rather than after.
@@ -68,7 +56,7 @@ docs/incoming/** -text
 # the wheel (spec section 7: "vendor the token block + this spec into each repo,
 # digest-pinned"). The source's bytes, digest-pinned by onedoor/viewer/tokens.py, and
 # therefore RECEIVED data under E10's two-discipline rule -- exactly like
-# docs/from_core/ above. A CRLF rewrite here would fail the pin and present as a
+# docs/incoming/ above. A CRLF rewrite here would fail the pin and present as a
 # design-system tamper rather than as an encoding bug.
 #
 # docs/oneview/** is fenced for the same reason: it is the upstream delivery, and a test
