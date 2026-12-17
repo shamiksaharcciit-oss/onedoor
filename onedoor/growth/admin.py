@@ -1,6 +1,6 @@
 """Admin commands for a growth workflow: writing its starting nodes, and exporting its record.
 
-**install** writes the workflow's starting state: for each node in the oneLoop policy's
+**install** writes the workflow's starting state: for each node in the upstream policy's
 `installed` list, in list order, an `R-install` spawn, an `R-promote` promote and an
 `R-install` route from `root`. The promote comes before the route because a route needs
 both ends live. Every event is at `confirm` tier, condition `operator.install`
@@ -159,7 +159,7 @@ def install(
 
     conn.execute("SAVEPOINT growth_install")
     try:
-        for name, node_type in config.oneloop.installed:
+        for name, node_type in config.upstream.installed:
             spawn_id = write(
                 "spawn",
                 "R-install",

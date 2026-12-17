@@ -11,9 +11,9 @@ as onedoor; see `LICENSE` at the repository root).
 - `golden/<policy>-tools-are-privileges.json` and `golden/<policy>-tools-not-privileges.json`:
   what oneLoop's own `replay-inputs` command prints for each policy under each flag.
 
-`onedoor/growth/oneloop_policy.py` derives the replay inputs from the policy format's
+`onedoor/growth/upstream_policy.py` derives the replay inputs from the policy format's
 text alone, written by AI agents in this programme, never from oneLoop's code.
-`tests/growth/test_oneloop_policy.py` pins every file below by sha256 and requires the
+`tests/growth/test_upstream_policy.py` pins every file below by sha256 and requires the
 derivation to give all four golden files, compared as parsed JSON. `.gitattributes`
 keeps git from rewriting their line endings.
 

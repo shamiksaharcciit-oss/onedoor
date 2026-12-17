@@ -1,8 +1,8 @@
-"""oneLoop policy format "0.1": loading, and the replay inputs derived from it.
+"""Upstream policy format "0.1": loading, and the replay inputs derived from it.
 
 The two policies and four golden files are copied byte for byte from the oneloop-policy-format
 pack (Apache-2.0; see `policy_format/README.md`) and pinned by sha256 here. The derivation in
-`onedoor.growth.oneloop_policy` is written from the format's text alone; it must give each
+`onedoor.growth.upstream_policy` is written from the format's text alone; it must give each
 golden file, compared as parsed JSON, from its policy under its flag.
 
 Loading refuses anything the format does not allow, all or nothing; one test per refusal
@@ -20,8 +20,8 @@ from typing import Any
 import pytest
 import yaml
 
-from onedoor.growth import oneloop_policy
-from onedoor.growth.oneloop_policy import PolicyFormatError
+from onedoor.growth import upstream_policy
+from onedoor.growth.upstream_policy import PolicyFormatError
 
 HERE = Path(__file__).resolve().parent / "policy_format"
 
@@ -47,8 +47,8 @@ def _pinned(name: str) -> bytes:
     return raw
 
 
-def _policy(name: str) -> oneloop_policy.OneLoopPolicy:
-    return oneloop_policy.parse(yaml.safe_load(_pinned(f"policies/{name}-growth.yaml")))
+def _policy(name: str) -> upstream_policy.UpstreamPolicy:
+    return upstream_policy.parse(yaml.safe_load(_pinned(f"policies/{name}-growth.yaml")))
 
 
 def test_every_file_in_the_folder_is_pinned() -> None:
@@ -61,7 +61,7 @@ def test_every_file_in_the_folder_is_pinned() -> None:
 @pytest.mark.parametrize(("policy", "flag"), CASES)
 def test_the_derivation_gives_each_golden_file(policy: str, flag: str) -> None:
     golden = json.loads(_pinned(f"golden/{policy}-{flag}.json"))
-    derived = oneloop_policy.replay_inputs(
+    derived = upstream_policy.replay_inputs(
         _policy(policy), tools_are_privileges=flag == "tools-are-privileges"
     )
     assert derived == golden
@@ -70,21 +70,21 @@ def test_the_derivation_gives_each_golden_file(policy: str, flag: str) -> None:
 def test_the_ingest_grown_chunker_may_do_nothing_when_tools_are_privileges() -> None:
     """POLICY-FORMAT.md section 2, by design: the ingest policy's tools are not privilege
     names, so the narrowed ceiling is empty and a grown chunker may do nothing."""
-    derived = oneloop_policy.replay_inputs(_policy("ingest"), tools_are_privileges=True)
+    derived = upstream_policy.replay_inputs(_policy("ingest"), tools_are_privileges=True)
     assert derived["grown_type"] == "chunker.grown"
     assert derived["catalogue"]["chunker.grown"] == []
 
 
 def test_a_ceiling_taken_unchanged_keeps_file_order_and_a_narrowed_one_is_sorted() -> None:
     claims = _policy("claims")
-    unchanged = oneloop_policy.replay_inputs(claims, tools_are_privileges=False)
-    narrowed = oneloop_policy.replay_inputs(claims, tools_are_privileges=True)
+    unchanged = upstream_policy.replay_inputs(claims, tools_are_privileges=False)
+    narrowed = upstream_policy.replay_inputs(claims, tools_are_privileges=True)
     assert unchanged["catalogue"]["agent.grown"] == list(claims.catalogue["agent"])
     assert narrowed["catalogue"]["agent.grown"] == sorted(narrowed["catalogue"]["agent.grown"])
 
 
 def test_the_budget_is_a_decimal_string_under_the_grow_rule() -> None:
-    assert oneloop_policy.replay_inputs(_policy("ingest"), tools_are_privileges=False)[
+    assert upstream_policy.replay_inputs(_policy("ingest"), tools_are_privileges=False)[
         "budgets"
     ] == {"R-grow": "2"}
 
@@ -100,7 +100,7 @@ def _base() -> dict[str, Any]:
 
 def _refused(raw: Any) -> str:
     with pytest.raises(PolicyFormatError) as refused:
-        oneloop_policy.parse(raw)
+        upstream_policy.parse(raw)
     return refused.value.key
 
 
@@ -121,7 +121,7 @@ def _without(key: str) -> dict[str, Any]:
 
 
 def test_the_unchanged_base_loads() -> None:
-    assert oneloop_policy.parse(_base()).budget == 2
+    assert upstream_policy.parse(_base()).budget == 2
 
 
 def test_not_a_mapping_is_refused() -> None:
@@ -203,11 +203,11 @@ def test_a_value_out_of_range_or_of_the_wrong_type_is_refused(
 
 
 def test_an_integer_is_accepted_where_a_number_is_asked_for() -> None:
-    assert oneloop_policy.parse(_with("exam.pass", 1)).budget == 2
+    assert upstream_policy.parse(_with("exam.pass", 1)).budget == 2
 
 
 def test_a_budget_of_zero_loads() -> None:
-    assert oneloop_policy.parse(_with("budget", 0)).budget == 0
+    assert upstream_policy.parse(_with("budget", 0)).budget == 0
 
 
 @pytest.mark.parametrize(

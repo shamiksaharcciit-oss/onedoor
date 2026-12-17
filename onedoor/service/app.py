@@ -1336,7 +1336,7 @@ def create_app(
     def growth_graph(
         workflow: str, authorization: str | None = Header(default=None)
     ) -> JSONResponse:
-        """oneLoop's start-up view (interface 0.2 §7): the live graph, the open requests
+        """The growth client's start-up view (interface 0.2 §7): the live graph, the open requests
         and the workflow's state. Read-only; a requester key of the workflow only."""
         with state.lock:
             caller = _growth_caller(workflow, authorization)

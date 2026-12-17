@@ -384,7 +384,7 @@ def node_gate(
 
 
 def graph_view(conn: sqlite3.Connection, workflow: str) -> dict[str, Any]:
-    """The live graph as oneLoop builds its topology from it (interface 0.4 §7): each
+    """The live graph as the growth client builds its topology from it (interface 0.4 §7): each
     node's id, type, status, privilege, its installed name (from its spawn's
     `payload.installed`), the class it specialises (`payload.specialises`) and its
     `strategy`, each only where its spawn carried one; the open confirm-tier requests with

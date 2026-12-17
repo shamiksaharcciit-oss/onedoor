@@ -2,7 +2,7 @@
 mapping of interface 0.2, the tiers, node keys, and a grown node acting through /v1/decide.
 
 A real service app on a real store, a real key store, and a policy file whose growth
-section names a oneLoop policy, as a deployment runs. The console's copy is stood in for by
+section names an upstream policy, as a deployment runs. The console's copy is stood in for by
 setting the workflow's anchor directly; the console client itself is S5.
 """
 

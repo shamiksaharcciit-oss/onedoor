@@ -1,7 +1,7 @@
-"""oneLoop's growth policy, format "0.1", and the replay inputs derived from it.
+"""The upstream growth policy, format "0.1", and the replay inputs derived from it.
 
 Written from oneLoop's POLICY-FORMAT.md (format "0.1") alone, by AI agents in this
-programme, never from oneLoop's code. The derivation must give exactly what
+programme, never from the upstream tool's code. The derivation must give exactly what
 `python -m oneloop replay-inputs <policy> --tools-are-privileges | --tools-not-privileges`
 gives; the golden files in `tests/growth/policy_format/` pin that.
 
@@ -40,7 +40,7 @@ _TOP_LEVEL = (
 
 
 class PolicyFormatError(ValueError):
-    """A oneLoop policy file the format does not allow. Nothing is loaded."""
+    """An upstream policy file the format does not allow. Nothing is loaded."""
 
     def __init__(self, key: str, problem: str) -> None:
         super().__init__(f"{key}: {problem}")
@@ -48,7 +48,7 @@ class PolicyFormatError(ValueError):
 
 
 @dataclass(frozen=True)
-class OneLoopPolicy:
+class UpstreamPolicy:
     root_privilege: tuple[str, ...]
     catalogue: dict[str, tuple[str, ...]]
     installed: tuple[tuple[str, str], ...]
@@ -104,7 +104,7 @@ def _integer_at_least(key: str, value: Any, least: int) -> int:
     return int(value)
 
 
-def parse(raw: Any) -> OneLoopPolicy:
+def parse(raw: Any) -> UpstreamPolicy:
     """Validate a parsed policy document against format "0.1"; all or nothing."""
     if not isinstance(raw, dict):
         raise PolicyFormatError("(file)", "must be one YAML mapping")
@@ -176,7 +176,7 @@ def parse(raw: Any) -> OneLoopPolicy:
     remove_when = _exact_keys("remove_when", raw["remove_when"], ("above",))
     _number_in("remove_when.above", remove_when["above"], 0, 1, low_open=True, high_open=False)
 
-    return OneLoopPolicy(
+    return UpstreamPolicy(
         root_privilege=root,
         catalogue=catalogue,
         installed=tuple(installed),
@@ -190,11 +190,11 @@ def parse(raw: Any) -> OneLoopPolicy:
     )
 
 
-def load(path: str | Path) -> OneLoopPolicy:
+def load(path: str | Path) -> UpstreamPolicy:
     return parse(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
 
 
-def replay_inputs(policy: OneLoopPolicy, *, tools_are_privileges: bool) -> dict[str, Any]:
+def replay_inputs(policy: UpstreamPolicy, *, tools_are_privileges: bool) -> dict[str, Any]:
     """The replay inputs, as POLICY-FORMAT.md section 2 derives them."""
     grown_type = f"{policy.grown_from}.grown"
     ceiling = policy.catalogue[policy.grown_from]

@@ -1,21 +1,21 @@
 """onedoor's `growth:` policy section: one entry per workflow, loaded all or nothing.
 
-Each workflow names its oneLoop policy file (format "0.1") and how the host grants
-privileges, and onedoor derives the replay inputs from that file exactly as oneLoop's own
-`replay-inputs` command does (`oneloop_policy.replay_inputs`). onedoor keeps no copy of the
+Each workflow names its upstream policy file (format "0.1") and how the host grants
+privileges, and onedoor derives the replay inputs from that file exactly as the upstream tool's own
+`replay-inputs` command does (`upstream_policy.replay_inputs`). onedoor keeps no copy of the
 root privilege, catalogue or budgets beside the derivation, so the two cannot drift.
 
 The section also declares:
 
 - **instruments**: instrument -> the principals that can write it. This is the only source
   of an event's `condition.writable_by`; a caller never supplies it. An entry `X` covers the
-  instrument `X` and every `X.<anything>`, since oneLoop writes instruments per input class
-  (`parse_error_rate.pdf`); the longest matching entry wins. For a oneLoop workflow every
+  instrument `X` and every `X.<anything>`, since the growth client writes instruments per input class
+  (`parse_error_rate.pdf`); the longest matching entry wins. For a growth workflow every
   entry's writers must equal the policy's `grow_when.writable_by`, except the install
   instrument `operator.install`, which only `operator` writes.
-- **rules**: the five rule ids oneLoop writes (`R-install`, `R-grow`, `R-promote`,
+- **rules**: the five rule ids the growth client writes (`R-install`, `R-grow`, `R-promote`,
   `R-remove`, `R-requalify`), each with its `version`, `production`, `composition_check`
-  and `tier`. A tier may be stricter than the oneLoop policy's, never weaker: a policy whose
+  and `tier`. A tier may be stricter than the upstream policy's, never weaker: a policy whose
   growth needs a person (`approval.grow: person`) requires `R-grow` at `confirm`;
   `R-promote` is always `confirm` (promotion always needs a person in format "0.1");
   `R-install` is written only by the install command, at `confirm`; `R-remove` and
@@ -32,7 +32,7 @@ from typing import Any
 
 import yaml
 
-from onedoor.growth import oneloop_policy
+from onedoor.growth import upstream_policy
 from onedoor.growth.checker import TIERS
 from onedoor.growth.console import ConsoleConfig, ConsoleConfigError
 
@@ -72,7 +72,7 @@ class RuleSpec:
 @dataclass(frozen=True)
 class WorkflowGrowth:
     workflow: str
-    oneloop: oneloop_policy.OneLoopPolicy
+    upstream: upstream_policy.UpstreamPolicy
     tools_are_privileges: bool
     replay_inputs: dict[str, Any]
     instruments: dict[str, tuple[str, ...]]
@@ -89,7 +89,7 @@ class WorkflowGrowth:
     URL, and where its bearer token is (an environment variable or a file; never the token
     itself, which is never in a policy file, a row, an export or a log line)."""
     oneloop_text: str
-    """The oneLoop policy file's text, exactly as read: what the derivation came from."""
+    """The upstream policy file's text, exactly as read: what the derivation came from."""
 
     @property
     def oneloop_sha256(self) -> str:
@@ -156,7 +156,7 @@ def _instrument_name_ok(name: Any) -> bool:
 
 
 def _load_instruments(
-    key: str, raw: Any, policy: oneloop_policy.OneLoopPolicy
+    key: str, raw: Any, policy: upstream_policy.UpstreamPolicy
 ) -> dict[str, tuple[str, ...]]:
     if not isinstance(raw, dict):
         raise GrowthPolicyError(key, "must be a mapping of instrument to writers")
@@ -177,7 +177,7 @@ def _load_instruments(
     return table
 
 
-def _load_rules(key: str, raw: Any, policy: oneloop_policy.OneLoopPolicy) -> dict[str, RuleSpec]:
+def _load_rules(key: str, raw: Any, policy: upstream_policy.UpstreamPolicy) -> dict[str, RuleSpec]:
     if not isinstance(raw, dict):
         raise GrowthPolicyError(key, "must be a mapping of rule id to its declaration")
     for rule_id in raw:
@@ -203,7 +203,7 @@ def _load_rules(key: str, raw: Any, policy: oneloop_policy.OneLoopPolicy) -> dic
             raise GrowthPolicyError(tier_key, "must be confirm")
         if rule_id == "R-grow" and policy.approval_grow == "person" and tier != "confirm":
             raise GrowthPolicyError(
-                tier_key, "must be confirm: the oneLoop policy's growth needs a person"
+                tier_key, "must be confirm: the upstream policy's growth needs a person"
             )
         rules[rule_id] = RuleSpec(
             body["version"], body["production"], body["composition_check"], tier
@@ -235,16 +235,16 @@ def _build(workflow: str, raw: dict[str, Any], text: str) -> WorkflowGrowth:
     if not isinstance(flag, bool):
         raise GrowthPolicyError(f"{workflow}.tools_are_privileges", "must be true or false")
     try:
-        policy = oneloop_policy.parse(yaml.safe_load(text))
-    except oneloop_policy.PolicyFormatError as refused:
+        policy = upstream_policy.parse(yaml.safe_load(text))
+    except upstream_policy.PolicyFormatError as refused:
         raise GrowthPolicyError(f"{workflow}.oneloop_policy", str(refused)) from refused
     except yaml.YAMLError as unreadable:
         raise GrowthPolicyError(f"{workflow}.oneloop_policy", "is not valid YAML") from unreadable
     return WorkflowGrowth(
         workflow=workflow,
-        oneloop=policy,
+        upstream=policy,
         tools_are_privileges=flag,
-        replay_inputs=oneloop_policy.replay_inputs(policy, tools_are_privileges=flag),
+        replay_inputs=upstream_policy.replay_inputs(policy, tools_are_privileges=flag),
         instruments=_load_instruments(f"{workflow}.instruments", raw["instruments"], policy),
         rules=_load_rules(f"{workflow}.rules", raw["rules"], policy),
         requesters=_load_requesters(f"{workflow}.requesters", raw["requesters"]),
@@ -288,7 +288,9 @@ def _load_requesters(key: str, raw: Any) -> tuple[str, ...]:
     return tuple(raw)
 
 
-def _load_capabilities(key: str, raw: Any, policy: oneloop_policy.OneLoopPolicy) -> dict[str, str]:
+def _load_capabilities(
+    key: str, raw: Any, policy: upstream_policy.UpstreamPolicy
+) -> dict[str, str]:
     if not isinstance(raw, dict):
         raise GrowthPolicyError(key, "must be a mapping of action type to capability")
     table: dict[str, str] = {}
@@ -322,7 +324,7 @@ def from_config(config: dict[str, Any]) -> WorkflowGrowth:
 
 
 def load_section(section: Any, base_dir: Path) -> dict[str, WorkflowGrowth]:
-    """Validate a whole `growth:` section; a oneLoop policy path is relative to `base_dir`
+    """Validate a whole `growth:` section; an upstream policy path is relative to `base_dir`
     (the directory of the policy file that holds the section)."""
     if not isinstance(section, dict) or not all(_text(name) for name in section):
         raise GrowthPolicyError("growth", "must be a mapping of workflow id to its declaration")

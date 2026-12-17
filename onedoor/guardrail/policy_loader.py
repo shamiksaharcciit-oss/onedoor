@@ -349,7 +349,7 @@ def load_file(conn: sqlite3.Connection, path: str | Path) -> int:
 def _load_growth(conn: sqlite3.Connection, section: Any, base_dir: Path) -> dict[str, Any]:
     """The `growth:` section (onedoor 0.15), validated before anything is written.
 
-    Each workflow's oneLoop policy file is read and its replay inputs derived
+    Each workflow's upstream policy file is read and its replay inputs derived
     (`onedoor.growth.policy`). A workflow that already has a growth record must still
     replay, whole, under the inputs this load derives: a budget lowered below what was
     spent, or a root privilege or catalogue changed under existing nodes, refuses the

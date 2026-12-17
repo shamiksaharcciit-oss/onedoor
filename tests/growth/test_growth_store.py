@@ -135,7 +135,7 @@ def test_the_growth_section_and_the_oneloop_file_are_in_the_policy_version(
         text.replace("budget: 2", "budget: 3"), encoding="utf-8"
     )
     second = policy_loader.current_version(_boot(deployment))
-    assert second != first, "a change to the oneLoop policy file is a policy change"
+    assert second != first, "a change to the upstream policy file is a policy change"
 
 
 # --- install -------------------------------------------------------------------------------

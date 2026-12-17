@@ -1,4 +1,4 @@
-"""oneLoop policy files load with PyYAML's `safe_load`, as oneLoop's own loader does: YAML
+"""Upstream policy files load with PyYAML's `safe_load`, as the upstream tool's own loader does: YAML
 1.1, where an unquoted yes/no/on/off is a boolean. A privilege, tool or writer written that
 way is not a string, and the load refuses it; quoted, it is an ordinary string."""
 
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from onedoor.growth import oneloop_policy
+from onedoor.growth import upstream_policy
 
 BASE = """\
 oneloop: "0.1"
@@ -32,7 +32,7 @@ remove_when: {{above: 0.5}}
 def _load(tmp_path: Path, *, root: str = "write", tool: str = "t", writer: str = "w") -> object:
     path = tmp_path / "growth.yaml"
     path.write_text(BASE.format(root=root, tool=tool, writer=writer), encoding="utf-8")
-    return oneloop_policy.load(path)
+    return upstream_policy.load(path)
 
 
 def test_the_base_policy_loads(tmp_path: Path) -> None:
@@ -51,14 +51,14 @@ def test_the_base_policy_loads(tmp_path: Path) -> None:
 def test_an_unquoted_yaml_boolean_is_refused(
     tmp_path: Path, field: str, value: str, key: str
 ) -> None:
-    with pytest.raises(oneloop_policy.PolicyFormatError) as refused:
+    with pytest.raises(upstream_policy.PolicyFormatError) as refused:
         _load(tmp_path, **{field: value})
     assert refused.value.key == key
 
 
 def test_the_same_words_quoted_load_as_strings(tmp_path: Path) -> None:
     policy = _load(tmp_path, root='"no"', tool='"on"', writer='"yes"')
-    assert isinstance(policy, oneloop_policy.OneLoopPolicy)
+    assert isinstance(policy, upstream_policy.UpstreamPolicy)
     assert policy.root_privilege == ("read", "no")
     assert policy.tools == ("on",)
     assert policy.writable_by == ("yes",)

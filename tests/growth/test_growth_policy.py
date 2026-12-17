@@ -1,8 +1,8 @@
 """onedoor's own `growth:` policy section, per workflow.
 
-It names the workflow's oneLoop policy file and the privilege flag, and onedoor derives the
+It names the workflow's upstream policy file and the privilege flag, and onedoor derives the
 replay inputs from that file; it declares the instrument table (writers come only from
-here, never from a caller) and the rule table (tiers may be stricter than the oneLoop
+here, never from a caller) and the rule table (tiers may be stricter than the upstream
 policy's, never weaker). Loading is all or nothing; every refusal names its key.
 """
 

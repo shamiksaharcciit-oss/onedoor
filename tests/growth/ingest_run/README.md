@@ -5,7 +5,7 @@ from an earlier demo. It spawns grown chunkers as type `chunker` and budgets the
 `R-specialise`. It is replayed under its own `catalogue.json` and its own `budgets`,
 unchanged, as a conformance fixture, and must give the result in `replay.json`.
 
-It is not evidence for deriving replay inputs from a oneLoop policy file; that derivation
+It is not evidence for deriving replay inputs from an upstream policy file; that derivation
 is tested separately.
 
 These three files are copied byte for byte from the growth gate's brief for onedoor 0.15,

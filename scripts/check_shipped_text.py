@@ -491,7 +491,7 @@ _COMMIT_ID_ALLOWED_EXACT: dict[str, frozenset[str]] = {
         {"bf0203a794a07aac3ff764972ab9087baa4e4f4e", "ae2a81ccc00e9b7c06301523e5bb09608397149c"}
     ),
     # Not a commit id: the `ledger_ref` value `ledger:<16 hex>` in the growth gate's ingest-run
-    # conformance fixture, oneLoop's own reference, copied byte for byte and pinned by sha256
+    # conformance fixture, the upstream tool's own reference, copied byte for byte and pinned by sha256
     # 43cf2e8b6d58ae42dcc8caa146ebcc26a5a09c907ec1ff5e38fd77b1b9174931 in
     # tests/growth/test_checker_conformance.py. This one string, in this one file, only.
     "tests/growth/ingest_run/ingest-run.json": frozenset({"e4939749eada0365"}),
