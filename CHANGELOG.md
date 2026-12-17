@@ -20,6 +20,16 @@ node's key, an environment key and an in-process decision carry none. Bad input 
 creation is refused by name, with nothing written; the binding can't be changed
 afterwards (create a new key instead).
 
+The growth interface moves to 0.5. Until a grown node's key is issued, the graph names
+the read that issues it, as `key_read` on the node, so a client restarting with a node and
+no key on file can get the key. `key_read` is shown only to the workflow's own requester
+key. A spawn whose node is reversed before its first `permitted` response gets no key: the
+response says `"node_key_refused": "node_reversed"` instead, then and on every later read.
+
+`python -m tests.growth.serve_for_client` serves a real onedoor, on a temporary store with
+the console stand-in behind it, for a growth client's own tests. It is a test fixture, not
+a deployment.
+
 ### Changed
 
 The row preimage gains `/9`, which hashes `agent_identity_json`. The version is chosen

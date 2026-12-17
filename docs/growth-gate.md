@@ -36,6 +36,7 @@ A request onedoor refuses before any check writes nothing:
 - `POST /v1/growth/{workflow}/requests/{request_id}/withdraw`, with `{"reason": "..."}`, withdraws a request that is still open. Only its requester may; onedoor closes it at the console and it reads `closed`.
 - `GET /v1/growth/{workflow}/graph` gives the live graph:
   - each node's `node_id`, `node_type`, `status`, `privilege`, and, where its spawn carried them, its `installed` name, the class it `specialises` and its `strategy`;
+  - (interface 0.5) for a grown node whose key isn't issued yet, `key_read`: the id whose `GET .../requests/{id}` issues the key. That is the `request_id` a confirm-tier spawn's permit answers, or an automatic spawn's own permit `event_id`. It is absent once the key is issued, and never on an installed node. A client restarting with a grown node and no key on file reads it there. `key_read` appears only in this graph, read with the workflow's own requester key: never to another workflow's key or to a caller with no key, and in no wider view, export or log;
   - the open requests at `confirm` tier, with `request_id`, `kind`, `node_id`, `request` (what it is for) and `request_grounds`;
   - the workflow's `state` and, beside it, `kill_switch`.
 
@@ -75,6 +76,7 @@ When a spawn is first reported as `permitted`, onedoor creates a key for the new
 - The key is returned **once**, in that response. Later reads of the same request say `node_key_issued` and carry no key.
 - onedoor keeps only the key's sha256, bound to the workflow and node, written in the same transaction that marks it issued. The key itself is never stored, logged, exported or written into the record.
 - If the response carrying it is lost, there is no second key, and nothing can act as that node. Reverse the node and grow a new one.
+- (interface 0.5) If the node is reversed before its first `permitted` response, no key is issued: the response still says `permitted` (the spawn was), with `"node_key_refused": "node_reversed"` in place of `node_key`, and nothing is stored. Every later read says the same. A client stores nothing and wires nothing for it.
 
 The node acts through `/v1/decide` under its key, sending its `node_id`. onedoor checks every action against the node's status in onedoor's own graph:
 
@@ -119,6 +121,10 @@ There is no onedoor approval link or admin key for growth.
 - `python -m onedoor.growth export --workflow <id> --db <service db> --out <record.json> [--catalogue-out <file>]` writes the record in replay-fixture shape, after checking it against a fresh replay.
 
 `ONEDOOR_GROWTH_SYNC_SECONDS` sets how often uploads run (default 5). 0 turns uploads off, and then no permit is ever reported as acting.
+
+## A real onedoor for a client's own tests
+
+`python -m tests.growth.serve_for_client --port N [--grow confirm|auto]`, run from a checkout of this repository with the `[dev]` extra installed, serves a real onedoor on `127.0.0.1:N`, on a temporary store, with the console stand-in (`tests/growth/console_standin.py`) behind it. It prints its `base_url`, the test `workflow` and a `decide_key`, and serves until stopped. Every value is made fresh at each start, and none is a real key. A person's answer to a waiting request goes on its standard input: `yes <request_id>` or `no <request_id>`. It is a test fixture, never a deployment.
 
 ## Limits in 0.15
 
