@@ -1,6 +1,6 @@
-"""Core memos must still hash to the digest core stamped on them.
+"""Received memos must still hash to the digest their sender stamped on them.
 
-From Response 008 every core memo ends with `Integrity: sha256(body) = <hex>`. The
+From the protocol's start every memo ends with `Integrity: sha256(body) = <hex>`. The
 footer exists because relay damaged two memos in a row -- UTF-8 decoded as cp1252
 with the C1 continuation bytes discarded -- and without it the only detection was
 reading the mojibake and judging whether a sequence had "probably" been an arrow.
@@ -21,10 +21,10 @@ import pytest
 from scripts.verify_memo import verify
 
 ARCHIVE = Path(__file__).resolve().parents[2] / "docs" / "from_core"
-# Everything received from core/forensics, selected by PROVENANCE (location) and never
+# Everything received from the senders, selected by PROVENANCE (location) and never
 # by scanning content for the marker: the forensics session hit exactly that trap when
 # a content scan matched their own index file quoting the convention. Our generated
-# sidecar is excluded BY NAME, per Forward 001 -- "exclude your generated files
+# sidecar is excluded BY NAME, as the protocol asks -- "exclude your generated files
 # explicitly". unverified/ is a subdirectory and glob is non-recursive, so quarantined
 # memos never count toward the archive's guarantee.
 GENERATED = {"INTEGRITY.md"}
@@ -32,7 +32,7 @@ MEMOS = sorted(p for p in ARCHIVE.glob("*.md") if p.name not in GENERATED)
 
 
 def test_archive_is_absent_from_the_public_tree() -> None:
-    """Correspondence with core is process, not product, and this repository is
+    """Correspondence with the senders is process, not product, and this repository is
     public: the archive now lives outside it, verified on receipt where it
     arrives rather than committed here. A folder reappearing at this path
     must fail loudly, the same way its absence used to."""
@@ -107,17 +107,17 @@ def test_absent_footer_is_reported_as_absent_not_damaged(tmp_path: Path) -> None
 
 
 def test_midline_quotation_of_the_marker_is_fine(tmp_path: Path) -> None:
-    """Response 008 quotes its own footer format mid-line; that must still verify."""
+    """The footer's first memo quotes the footer format mid-line; that must still verify."""
     quoting = tmp_path / "quoting.md"
     quoting.write_bytes(_memo("# Memo\n\nEnds with `Integrity: sha256(body) = <hex>`.\n"))
     assert verify(quoting).status == "ok", "a mid-line marker is not a second footer"
 
 
 def test_two_marker_lines_are_rejected_as_malformed(tmp_path: Path) -> None:
-    """Response 010 superseded 009's final-line anchoring: ambiguity is an error.
+    """A later amendment superseded final-line anchoring: ambiguity is an error.
 
-    009 said anchor on the FINAL such line. The forensics session's independent
-    verifier raised instead, and core ruled the stricter behaviour is the rule --
+    The earlier one said anchor on the FINAL such line. The forensics session's independent
+    verifier raised instead, and the stricter behaviour was ruled the rule --
     two checkers returning different verdicts on one file is the E005 defect class
     reproduced inside the memo protocol. ACJ already rules duplicate keys malformed
     rather than last-one-wins; resolving the ambiguity silently was the move this
@@ -164,14 +164,14 @@ def _our_files() -> list[Path]:
 def test_our_own_documents_satisfy_the_producer_obligation() -> None:
     """The producer obligation, checked on ourselves.
 
-    Response 010: exactly one line of a memo may begin with `Integrity:`, and a
+    The protocol: exactly one line of a memo may begin with `Integrity:`, and a
     verifier seeing more than one MUST reject the file. That binds producers, and
-    this repository quotes the convention in a dozen places -- .gitattributes,
+    this repository quotes the convention in a dozen places --
     CLAUDE.md, CONFORMANCE.md, pyproject.toml, the checker, this file,
     the archive sidecar. All mid-line, which was luck rather than a property.
 
     The forensics session tripped exactly this on itself within hours of arguing for
-    it: their Note_002 quoted Response 008's footer at line start inside a code
+    it: their Note_002 quoted the first footered memo's footer at line start inside a code
     fence, which would have made that file malformed the moment they adopted a footer
     of their own. It is what happens when you quote a protocol inside a document that
     speaks the protocol.
@@ -355,7 +355,7 @@ def test_a_mention_of_python3_is_not_an_invocation(line: str) -> None:
 
 
 def test_no_gate_command_of_ours_spells_python3() -> None:
-    """Forward 004: on Windows the Store `python3` alias exits 0 running nothing.
+    """On Windows the Store `python3` alias exits 0 running nothing.
 
     A gate invoked by that name and checked on exit code alone reports success while
     executing nothing -- the gate-that-never-fired class in its sharpest form, because

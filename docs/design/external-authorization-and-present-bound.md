@@ -51,7 +51,7 @@ The PENDING → `propose` path reuses the shape of the existing Tier-3 flow
 not** reuse the `approvals` table's resolution path unmodified: `/v1/approvals/{id}/
 approve` (`onedoor/service/app.py`) calls `approvals.cas_approve`, which any admin
 key can invoke. §8.1 requires the opposite — resolvable *only* by the mandate
-authority. See Q1.
+authority. See the first question.
 
 The DENY path is a terminal `ActionResult` exactly like the existing kill-switch and
 bounds denials — same `audit.append(..., kind="decision", reason_code=CheckId.
@@ -61,14 +61,14 @@ Resumption ("resumption re-evaluates fully") is the same idempotency/replay
 discipline `decide_and_reserve` already has via `audit.result_for_request_id` plus a
 **new** request-carried reference, analogous to `approval_ref` but distinct from it
 (§8.1's "and by nothing else" is the reason it cannot just be `approval_ref` — see
-Q1 again).
+the first question again).
 
 ### New inputs
 
 - `Policy.external_authorization: ExternalAuthorization | None` (new model,
   `onedoor/guardrail/models.py`), naming which mandate authority governs this action
   type — analogous to `cost_param` naming which parameter carries money. Shape TBD
-  pending Q2 (a registered connector name vs. an endpoint URI).
+  pending the second question (a registered connector name vs. an endpoint URI).
 - A registry seam analogous to `onedoor/guardrail/registry.py::ConnectorRegistry`:
   `MandateRegistry` mapping an authority name to a callable that returns one of
   `{permit, deny, pending}` plus whatever reference is needed to later verify a
@@ -76,7 +76,7 @@ Q1 again).
   reached (HTTP, gRPC, in-process stub) — same seam discipline the connector
   registry already enforces for `act_*`.
 - `ActionRequest` gains a field to carry the mandate-authority's ratification
-  reference on resumption — new, not reusing `approval_ref` (Q1).
+  reference on resumption — new, not reusing `approval_ref` (the first question).
 - `CheckId.EXTERNAL_AUTHORIZATION` (new wire vocabulary — a genuine addition, not a
   reuse of an existing code the way `ND-040` reused `malformed`).
 - Evidence: a `mandate_status` column on `actions_audit`, parallel to
@@ -111,7 +111,7 @@ Q1 again).
 
 ### Questions
 
-- **Q1 (the load-bearing one).** Can a mandate-pending approval share the
+- **The first question (the load-bearing one).** Can a mandate-pending approval share the
   `approvals` table and the existing admin approve/deny routes at all, given
   `/v1/approvals/{id}/approve` today lets *any* admin key resolve *any* pending
   approval? Two shapes seem possible: (a) a new `authority` column on `approvals`
@@ -122,20 +122,20 @@ Q1 again).
   admin routes never touch. `approval_ref.py`'s own history argues for (b): "a
   control that does not control anything" was exactly the finding that reserved
   `principal_mismatch` rather than pretending to enforce it.
-- **Q2.** Is the mandate authority a registered in-process callable (like a
+- **The second question.** Is the mandate authority a registered in-process callable (like a
   connector), an HTTP endpoint declared in policy, or both? This determines whether
   `MandateRegistry` is a pure Python seam or needs a network client with its own
   timeout/retry policy — and whether "could not be dereferenced" is a transport
   failure onedoor must classify itself or a state the authority hands back
   explicitly.
-- **Q3.** Does "could not be dereferenced" settle as a denial, stay pending for a
+- **The third question.** Does "could not be dereferenced" settle as a denial, stay pending for a
   later resumption, or need a fourth reported outcome? The quoted text names it as
   one of three *verification* states but the spec text available to this note does
   not say what the PDP does with it — recommend: never grant on it (fail-closed,
   same rule as every other absent/unresolved case in this codebase), but whether it
   denies outright or leaves the approval pending for retry is a real behavioural
   choice, not an implementation detail.
-- **Q4.** Relative order against `approval_ref`: can one request carry both a
+- **The fourth question.** Relative order against `approval_ref`: can one request carry both a
   mandate ratification reference and an onedoor `approval_ref`? If so, which
   resolves first? This note assumes mandate authorization sits between policy
   lookup and effect resolution, i.e. *after* `approval_ref` (which decision.py
@@ -177,7 +177,7 @@ Purely declarative once the mandate is decided — no new ordered check, no new
 
 - `Policy.present_bound: str | None` — validated as an absolute URI. Whether it
   needs the same canonicalization treatment `ND-040` gave `param_effects` URL
-  matching (percent-encoding, IDNA, etc.) is Q5 below — a policy-declared value is
+  matching (percent-encoding, IDNA, etc.) is the fifth question below — a policy-declared value is
   trusted input today (`opaque` classes aside), which is a materially different
   threat model from a request-carried URL.
 - `PermittedIntent.present_bound`, `DecideReply.present_bound` (wire exposure).
@@ -188,7 +188,7 @@ Purely declarative once the mandate is decided — no new ordered check, no new
   shape** (`payload["present_bound_confirmation_digest"]` /
   `payload["present_bound_refusal"]`) rather than new typed fields on `ReportBody`,
   since onedoor does not verify the confirmation today and inventing typed fields
-  for evidence the engine cannot check would overclaim (Q6).
+  for evidence the engine cannot check would overclaim (the sixth question).
 
 ### Tests that would prove it
 
@@ -203,23 +203,23 @@ Purely declarative once the mandate is decided — no new ordered check, no new
 - Same test for `mcp/proxy.py`.
 - A report against a `present_bound` permit carrying the documented payload shape
   round-trips through the export as ordinary payload JSON — no new
-  column needed unless Q6 is ruled the other way.
+  column needed unless the sixth question is ruled the other way.
 
 ### Questions
 
-- **Q5.** Does `present_bound`'s URI need canonicalization/validation at policy-load
+- **The fifth question.** Does `present_bound`'s URI need canonicalization/validation at policy-load
   time (`policy_loader.py`), the way `ND-040` canonicalizes `param_effects` URL
   rules? A malformed or attacker-shaped audience URI in a *policy* is a deployer
   error today (policies are trusted input), but if a future ticket lets
   `present_bound` be templated from request params, the threat model changes to
   exactly the one `ND-040` was built for.
-- **Q6.** Should discharge evidence get typed fields (a `present_bound_evidence`
+- **The sixth question.** Should discharge evidence get typed fields (a `present_bound_evidence`
   column, hashed or dark like `evaluation_trace_json`) or stay inside the free-form
   `payload_json` this note recommends? A typed field is checkable by other tooling
   (the export, a future Studio panel) without knowing the payload convention; an
   untyped one costs nothing today and invents no schema for a feature that is not
   built yet. Leaning untyped until `present_bound` itself is authorized.
-- **Q7.** Is `present_bound` exclusive with `approval_ref`/mandate authorization, or
+- **The seventh question.** Is `present_bound` exclusive with `approval_ref`/mandate authorization, or
   can a single permit carry both an external-authorization gate *and* a
   present-bound obligation (e.g. a mandate authority approves a payment that must
   then be presented to a specific payment processor)? If both are possible, the
