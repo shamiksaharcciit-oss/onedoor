@@ -64,4 +64,4 @@ jobs:
         run: mypy onedoor
 
       - name: Tests
-        run: pytest -q
+        run: pytest -q -rs
