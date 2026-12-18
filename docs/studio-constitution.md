@@ -11,7 +11,7 @@ does not depend on a reader being able to fetch the memo.
 memo plus the amendments listed in §3"* is **checkable rather than narrated**:
 
 ```
-sha256(Policy_Studio_Design_Note_2026-08-22.md) = aa8cd7c50043c2ef1768d5658b0197750d3b883190e0ab0f6aa1fd1c9ade022b
+sha256(the Policy Studio design note) = aa8cd7c50043c2ef1768d5658b0197750d3b883190e0ab0f6aa1fd1c9ade022b
 ```
 
 **That is an OBSERVATION, not the memo's integrity hash — because the memo has none.**

@@ -134,7 +134,7 @@ def verify(path: Path) -> Result:
         if b"\r\n" in raw:
             detail += (
                 " -- file contains CRLF; check .gitattributes and core.autocrlf "
-                "BEFORE suspecting core"
+                "BEFORE suspecting the sender"
             )
         return Result("damaged", detail)
 
@@ -144,7 +144,7 @@ def verify(path: Path) -> Result:
     if len(starts) > 1:
         return damaged(
             f"{len(starts)} lines begin with `Integrity:`; exactly one is permitted. "
-            f"Ambiguity is surfaced, never resolved (Response 010)."
+            f"Ambiguity is surfaced, never resolved."
         )
     start = starts[0]
     # The file ends at the footer line's terminating LF. Any byte
@@ -227,7 +227,7 @@ def table(paths: list[Path]) -> str:
 
 
 def render_block(paths: list[Path]) -> str:
-    cmd = "python -m scripts.verify_memo --table docs/from_core/*.md"
+    cmd = "python -m scripts.verify_memo --table <archive>/*.md"
     return f"{BEGIN_MARK}: {cmd} -->\n{table(paths)}{END_MARK}"
 
 

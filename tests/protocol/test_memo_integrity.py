@@ -60,7 +60,7 @@ def test_memo_integrity_footer(memo: Path | None) -> None:
         )
     result = verify(memo)
     if result.status == "no-footer":
-        pytest.skip("predates the integrity-footer protocol (Response 008)")
+        pytest.skip("predates the integrity-footer protocol")
     assert result, (
         f"{memo.name} does not match its claimed digest. Either it was damaged in "
         f"relay or it was edited after archiving. Do not 'fix' the footer -- get "
@@ -102,7 +102,7 @@ def test_crlf_corruption_fails_and_is_not_mistaken_for_an_old_memo(tmp_path: Pat
 def test_absent_footer_is_reported_as_absent_not_damaged(tmp_path: Path) -> None:
     """The other direction: a genuinely pre-protocol memo must not fail the suite."""
     old = tmp_path / "old.md"
-    old.write_text("# Memo 001\n\nNo footer here.\n", encoding="utf-8", newline="\n")
+    old.write_text("# An early memo\n\nNo footer here.\n", encoding="utf-8", newline="\n")
     assert verify(old).status == "no-footer"
 
 
@@ -216,7 +216,7 @@ def test_an_undated_observation_is_still_a_transcribed_digest(tmp_path: Path) ->
     observation = re.compile(r"observed sha256 `?([0-9a-f]{64})`?, \d{4}-\d{2}-\d{2}")
     digest = "a" * 64
 
-    dated = f"observed sha256 `{digest}`, 2026-08-22"
+    dated = f"observed sha256 `{digest}`, 1999-12-31"
     assert set(observation.findall(dated)) == {digest}
 
     for undated in (

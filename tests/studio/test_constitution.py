@@ -17,17 +17,25 @@ from pathlib import Path
 DOCS = Path(__file__).resolve().parents[2] / "docs"
 LIVING = DOCS / "studio-constitution.md"
 
-PINNED = re.compile(r"sha256\(Policy_Studio_Design_Note_2026-08-22\.md\) = ([0-9a-f]{64})")
+PINNED = re.compile(r"sha256\(the Policy Studio design note\) = ([0-9a-f]{64})")
+
+ORIGIN_DIGEST = "aa8cd7c50043c2ef1768d5658b0197750d3b883190e0ab0f6aa1fd1c9ade022b"
+"""The pin's value as observed when the origin was archived. The origin's bytes are
+not in this repository, so this cannot be recomputed here; pinning it means a changed
+or mistyped digest fails here, and a deliberate change is made in both places."""
 
 
 def test_the_living_text_pins_its_origin_by_digest() -> None:
     """The origin memo now lives outside this repository (design correspondence
-    is process, not product), so this can only check that the pin is
-    still present and well-formed -- recomputing it against the memo's bytes
-    is a check for wherever those bytes are actually kept."""
+    is process, not product), so this checks that the pin is present,
+    well-formed and still the recorded value -- recomputing it against the
+    memo's bytes is a check for wherever those bytes are actually kept."""
     match = PINNED.search(LIVING.read_text(encoding="utf-8"))
     assert match, "the living constitution does not pin its origin"
     assert len(match.group(1)) == 64
+    assert match.group(1) == ORIGIN_DIGEST, (
+        "the living constitution's pin is not the recorded origin digest"
+    )
 
 
 def test_a_pin_that_drifts_from_its_origin_is_detectable(tmp_path: Path) -> None:
