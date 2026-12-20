@@ -53,35 +53,35 @@ def _call(meta: dict[str, Any] | None = None) -> dict[str, Any]:
 def test_without_declaring_an_audience_the_engine_denies_the_mismatch_outright(
     tmp_path: Path,
 ) -> None:
-    proxy = _proxy(tmp_path / "proxy.db")
-    reply = _serve_one(proxy, _call())
-    assert reply["result"]["isError"] is True
-    text = reply["result"]["content"][0]["text"]
-    assert "denied" in text
-    assert "does not match the declared audience" in text
-    assert AUDIENCE in text
+    with _proxy(tmp_path / "proxy.db") as proxy:
+        reply = _serve_one(proxy, _call())
+        assert reply["result"]["isError"] is True
+        text = reply["result"]["content"][0]["text"]
+        assert "denied" in text
+        assert "does not match the declared audience" in text
+        assert AUDIENCE in text
 
 
 def test_declaring_the_matching_audience_reaches_a_permit_the_proxy_still_refuses_to_forward(
     tmp_path: Path,
 ) -> None:
-    proxy = _proxy(tmp_path / "proxy.db")
-    reply = _serve_one(proxy, _call({PRESENTED_AUDIENCE_META: AUDIENCE}))
-    assert reply["result"]["isError"] is True
-    text = reply["result"]["content"][0]["text"]
-    assert "bound to audience" in text
-    assert AUDIENCE in text
-    assert "not attempted" in text
-    # Reported, not silently dropped: a second identical call behaves the same
-    # way rather than erroring on a dangling reservation, confirming
-    # report_result's own NOT_ATTEMPTED release actually ran.
-    reply2 = _serve_one(proxy, _call({PRESENTED_AUDIENCE_META: AUDIENCE}))
-    assert reply2["result"]["isError"] is True
-    assert "bound to audience" in reply2["result"]["content"][0]["text"]
+    with _proxy(tmp_path / "proxy.db") as proxy:
+        reply = _serve_one(proxy, _call({PRESENTED_AUDIENCE_META: AUDIENCE}))
+        assert reply["result"]["isError"] is True
+        text = reply["result"]["content"][0]["text"]
+        assert "bound to audience" in text
+        assert AUDIENCE in text
+        assert "not attempted" in text
+        # Reported, not silently dropped: a second identical call behaves the same
+        # way rather than erroring on a dangling reservation, confirming
+        # report_result's own NOT_ATTEMPTED release actually ran.
+        reply2 = _serve_one(proxy, _call({PRESENTED_AUDIENCE_META: AUDIENCE}))
+        assert reply2["result"]["isError"] is True
+        assert "bound to audience" in reply2["result"]["content"][0]["text"]
 
 
 def test_a_non_string_audience_evaluates_as_absent_never_as_a_type_error(tmp_path: Path) -> None:
-    proxy = _proxy(tmp_path / "proxy.db")
-    reply = _serve_one(proxy, _call({PRESENTED_AUDIENCE_META: 12345}))
-    assert reply["result"]["isError"] is True
-    assert "does not match the declared audience" in reply["result"]["content"][0]["text"]
+    with _proxy(tmp_path / "proxy.db") as proxy:
+        reply = _serve_one(proxy, _call({PRESENTED_AUDIENCE_META: 12345}))
+        assert reply["result"]["isError"] is True
+        assert "does not match the declared audience" in reply["result"]["content"][0]["text"]

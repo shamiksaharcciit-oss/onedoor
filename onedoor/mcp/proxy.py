@@ -162,6 +162,22 @@ class Downstream:
         self.proc.stdin.write(dumps_json_value(msg) + "\n")
         self.proc.stdin.flush()
 
+    def close(self, timeout: float = 5.0) -> None:
+        """End the server: close its stdin (it exits at end of input), wait up to `timeout`
+        seconds, then terminate it if it is still running. Safe to call more than once."""
+        if self.proc.stdin and not self.proc.stdin.closed:
+            try:
+                self.proc.stdin.close()
+            except OSError:
+                pass
+        try:
+            self.proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self.proc.terminate()
+            self.proc.wait()
+        if self.proc.stdout and not self.proc.stdout.closed:
+            self.proc.stdout.close()
+
 
 class Proxy:
     def __init__(
@@ -236,6 +252,18 @@ class Proxy:
         type. Same hook, same concurrency argument as `last_decision_ref` above;
         read together, since both describe the one decision `last_decision_ref`
         already names."""
+
+    def close(self) -> None:
+        """End the downstream server and close this proxy's store connection. Safe to
+        call more than once."""
+        self.down.close()
+        self.conn.close()
+
+    def __enter__(self) -> Proxy:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
 
     # --- the interception ---------------------------------------------------
 
@@ -731,15 +759,18 @@ def resolve_http_security(args: argparse.Namespace) -> tuple[frozenset[str], str
 def main() -> None:
     args = build_arg_parser().parse_args()
     proxy = Proxy(args.downstream, args.policies, args.db, mapping=args.mapping)
-    if args.transport == "stdio":
-        proxy.serve(sys.stdin, sys.stdout)
-    else:
-        # Local import: http_transport imports Proxy from this module, so a
-        # top-level import here would be circular.
-        from onedoor.mcp.http_transport import run
+    try:
+        if args.transport == "stdio":
+            proxy.serve(sys.stdin, sys.stdout)
+        else:
+            # Local import: http_transport imports Proxy from this module, so a
+            # top-level import here would be circular.
+            from onedoor.mcp.http_transport import run
 
-        origin_allow, token = resolve_http_security(args)
-        run(proxy, args.host, args.port, origin_allow=origin_allow, token=token)
+            origin_allow, token = resolve_http_security(args)
+            run(proxy, args.host, args.port, origin_allow=origin_allow, token=token)
+    finally:
+        proxy.close()
 
 
 if __name__ == "__main__":

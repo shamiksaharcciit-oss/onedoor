@@ -277,36 +277,38 @@ def test_resolve_match_refuses_the_same_plan_through_the_mcp_proxy(tmp_path: Pat
 
     fixtures = Path(__file__).parent.parent / "mcp" / "fixtures"
     downstream = f'"{sys.executable}" -m tests.mcp.fixtures.mismatched_demo_server'
-    proxy = Proxy(
+    with Proxy(
         downstream,
         ROOT / "config" / "mcp_policies.yaml",
         str(tmp_path / "proxy.db"),
         mapping=fixtures / "mismatched_mapping.yaml",
-    )
-    send_payment = "mcp.send_payment"
-    plan_id = _propose_while_unbounded_then_tighten(
-        proxy.conn, amount=True, action_type=send_payment
-    )
+    ) as proxy:
+        send_payment = "mcp.send_payment"
+        plan_id = _propose_while_unbounded_then_tighten(
+            proxy.conn, amount=True, action_type=send_payment
+        )
 
-    msg = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {
-            "name": "wire_transfer",
-            "arguments": {"to": "acme", "amount": {"value": 5000}},
-            "_meta": {PLAN_REF_META: plan_id},
-        },
-    }
-    out = io.StringIO()
-    proxy.serve(io.StringIO(json.dumps(msg) + "\n"), out)
-    reply = dict(json.loads(out.getvalue()))
-    text = str(reply["result"]["content"][0]["text"])
-    assert reply["result"]["isError"] is True
-    assert "requires approval" in text
-    assert "has not been forwarded" in text
-    row = proxy.conn.execute("SELECT consumed_count FROM plans WHERE id=?", (plan_id,)).fetchone()
-    assert row["consumed_count"] == 0
+        msg = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "wire_transfer",
+                "arguments": {"to": "acme", "amount": {"value": 5000}},
+                "_meta": {PLAN_REF_META: plan_id},
+            },
+        }
+        out = io.StringIO()
+        proxy.serve(io.StringIO(json.dumps(msg) + "\n"), out)
+        reply = dict(json.loads(out.getvalue()))
+        text = str(reply["result"]["content"][0]["text"])
+        assert reply["result"]["isError"] is True
+        assert "requires approval" in text
+        assert "has not been forwarded" in text
+        row = proxy.conn.execute(
+            "SELECT consumed_count FROM plans WHERE id=?", (plan_id,)
+        ).fetchone()
+        assert row["consumed_count"] == 0
 
 
 # --- amount_param must be the field the policy reads, not merely present ---------
@@ -454,36 +456,38 @@ def test_ne7_stop_refused_through_the_mcp_proxy(
 
     fixtures = Path(__file__).parent.parent / "mcp" / "fixtures"
     downstream = f'"{sys.executable}" -m tests.mcp.fixtures.mismatched_demo_server'
-    proxy = Proxy(
+    with Proxy(
         downstream,
         ROOT / "config" / "mcp_policies.yaml",
         str(tmp_path / "proxy.db"),
         mapping=fixtures / "mismatched_mapping.yaml",
-    )
-    send_payment = "mcp.send_payment"
-    plan_id = _plant_fee_mismatched_plan(
-        proxy.conn, action_type=send_payment, fee_field=fee_field, strict_params=strict
-    )
+    ) as proxy:
+        send_payment = "mcp.send_payment"
+        plan_id = _plant_fee_mismatched_plan(
+            proxy.conn, action_type=send_payment, fee_field=fee_field, strict_params=strict
+        )
 
-    msg = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {
-            "name": "wire_transfer",
-            "arguments": {"to": "acme", "amount": {"value": 5000}, fee_field: 1},
-            "_meta": {PLAN_REF_META: plan_id},
-        },
-    }
-    out = io.StringIO()
-    proxy.serve(io.StringIO(json.dumps(msg) + "\n"), out)
-    reply = dict(json.loads(out.getvalue()))
-    text = str(reply["result"]["content"][0]["text"])
-    assert reply["result"]["isError"] is True
-    assert "requires approval" in text
-    assert "has not been forwarded" in text
-    row = proxy.conn.execute("SELECT consumed_count FROM plans WHERE id=?", (plan_id,)).fetchone()
-    assert row["consumed_count"] == 0
+        msg = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "wire_transfer",
+                "arguments": {"to": "acme", "amount": {"value": 5000}, fee_field: 1},
+                "_meta": {PLAN_REF_META: plan_id},
+            },
+        }
+        out = io.StringIO()
+        proxy.serve(io.StringIO(json.dumps(msg) + "\n"), out)
+        reply = dict(json.loads(out.getvalue()))
+        text = str(reply["result"]["content"][0]["text"])
+        assert reply["result"]["isError"] is True
+        assert "requires approval" in text
+        assert "has not been forwarded" in text
+        row = proxy.conn.execute(
+            "SELECT consumed_count FROM plans WHERE id=?", (plan_id,)
+        ).fetchone()
+        assert row["consumed_count"] == 0
 
 
 # --- The other two shapes of the same gap, also refused at match (not just proposal) ---

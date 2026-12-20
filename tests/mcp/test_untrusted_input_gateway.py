@@ -73,36 +73,36 @@ def _text(reply: dict[str, Any]) -> str:
 def test_a_marked_tool_argument_path_resolves_through_the_mapping_and_is_denied(
     tmp_path: Path,
 ) -> None:
-    proxy = _proxy(tmp_path)
-    reply = _serve_one(
-        proxy,
-        _call(
-            "wire_transfer",
-            {"to": "acct-1", "amount": {"value": 10}},
-            untrusted=["arguments.to"],
-        ),
-    )
-    assert reply["result"]["isError"] is True
-    assert "untrusted_input" in _text(reply)
+    with _proxy(tmp_path) as proxy:
+        reply = _serve_one(
+            proxy,
+            _call(
+                "wire_transfer",
+                {"to": "acct-1", "amount": {"value": 10}},
+                untrusted=["arguments.to"],
+            ),
+        )
+        assert reply["result"]["isError"] is True
+        assert "untrusted_input" in _text(reply)
 
 
 def test_an_unmarked_call_forwards_normally(tmp_path: Path) -> None:
-    proxy = _proxy(tmp_path)
-    reply = _serve_one(proxy, _call("wire_transfer", {"to": "acct-1", "amount": {"value": 10}}))
-    assert reply["result"]["isError"] is False
+    with _proxy(tmp_path) as proxy:
+        reply = _serve_one(proxy, _call("wire_transfer", {"to": "acct-1", "amount": {"value": 10}}))
+        assert reply["result"]["isError"] is False
 
 
 def test_a_marked_path_absent_from_the_mapping_is_inert(tmp_path: Path) -> None:
-    proxy = _proxy(tmp_path)
-    reply = _serve_one(
-        proxy,
-        _call(
-            "wire_transfer",
-            {"to": "acct-1", "amount": {"value": 10}},
-            untrusted=["arguments.some_unrelated_field"],
-        ),
-    )
-    assert reply["result"]["isError"] is False
+    with _proxy(tmp_path) as proxy:
+        reply = _serve_one(
+            proxy,
+            _call(
+                "wire_transfer",
+                {"to": "acct-1", "amount": {"value": 10}},
+                untrusted=["arguments.some_unrelated_field"],
+            ),
+        )
+        assert reply["result"]["isError"] is False
 
 
 def test_with_no_mapping_file_a_mark_applies_directly_to_the_params(tmp_path: Path) -> None:
@@ -134,53 +134,53 @@ def test_with_no_mapping_file_a_mark_applies_directly_to_the_params(tmp_path: Pa
         ),
         encoding="utf-8",
     )
-    proxy = Proxy(
+    with Proxy(
         f'"{sys.executable}" -m onedoor.mcp.demo_server', policies_path, str(tmp_path / "proxy.db")
-    )
-    reply = _serve_one(
-        proxy, _call("get_weather", {"city": "Utrecht"}, untrusted=["arguments.city"])
-    )
-    assert reply["result"]["isError"] is True
-    assert "untrusted_input" in _text(reply)
+    ) as proxy:
+        reply = _serve_one(
+            proxy, _call("get_weather", {"city": "Utrecht"}, untrusted=["arguments.city"])
+        )
+        assert reply["result"]["isError"] is True
+        assert "untrusted_input" in _text(reply)
 
 
 def test_a_malformed_untrusted_meta_value_refuses_the_call(tmp_path: Path) -> None:
-    proxy = _proxy(tmp_path)
-    reply = _serve_one(
-        proxy,
-        {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {
-                "name": "wire_transfer",
-                "arguments": {"to": "acct-1", "amount": {"value": 10}},
-                "_meta": {"onedoor/untrusted": "arguments.to"},  # a string, not a list
+    with _proxy(tmp_path) as proxy:
+        reply = _serve_one(
+            proxy,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "wire_transfer",
+                    "arguments": {"to": "acct-1", "amount": {"value": 10}},
+                    "_meta": {"onedoor/untrusted": "arguments.to"},  # a string, not a list
+                },
             },
-        },
-    )
-    assert "error" in reply
-    assert reply["error"]["code"] == -32602
-    assert "onedoor/untrusted" in reply["error"]["message"]
+        )
+        assert "error" in reply
+        assert reply["error"]["code"] == -32602
+        assert "onedoor/untrusted" in reply["error"]["message"]
 
 
 def test_a_malformed_untrusted_meta_entry_refuses_the_call(tmp_path: Path) -> None:
-    proxy = _proxy(tmp_path)
-    reply = _serve_one(
-        proxy,
-        {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {
-                "name": "wire_transfer",
-                "arguments": {"to": "acct-1", "amount": {"value": 10}},
-                "_meta": {"onedoor/untrusted": ["arguments.to", 42]},  # a non-string entry
+    with _proxy(tmp_path) as proxy:
+        reply = _serve_one(
+            proxy,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "wire_transfer",
+                    "arguments": {"to": "acct-1", "amount": {"value": 10}},
+                    "_meta": {"onedoor/untrusted": ["arguments.to", 42]},  # a non-string entry
+                },
             },
-        },
-    )
-    assert "error" in reply
-    assert reply["error"]["code"] == -32602
+        )
+        assert "error" in reply
+        assert reply["error"]["code"] == -32602
 
 
 def test_a_marked_tier_0_action_is_itself_denied_not_executed(tmp_path: Path) -> None:
@@ -203,11 +203,11 @@ def test_a_marked_tier_0_action_is_itself_denied_not_executed(tmp_path: Path) ->
         ),
         encoding="utf-8",
     )
-    proxy = Proxy(
+    with Proxy(
         DOWNSTREAM, path, str(tmp_path / "proxy.db"), mapping=FIXTURES / "mismatched_mapping.yaml"
-    )
-    reply = _serve_one(
-        proxy, _call("check_weather", {"location": "x"}, untrusted=["arguments.location"])
-    )
-    assert reply["result"]["isError"] is True
-    assert "untrusted_input" in _text(reply)
+    ) as proxy:
+        reply = _serve_one(
+            proxy, _call("check_weather", {"location": "x"}, untrusted=["arguments.location"])
+        )
+        assert reply["result"]["isError"] is True
+        assert "untrusted_input" in _text(reply)

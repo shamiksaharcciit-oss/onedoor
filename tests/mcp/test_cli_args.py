@@ -171,19 +171,19 @@ def test_a_valid_token_with_no_authorization_header_is_refused(tmp_path: Path) -
     args = _parse("--downstream", "cmd", "--policies", "p.yaml", "--token-file", str(token_file))
     _, token = resolve_http_security(args)
     root = P(__file__).parent.parent.parent
-    proxy = Proxy(
+    with Proxy(
         f'"{sys.executable}" -m onedoor.mcp.demo_server',
         root / "config" / "mcp_policies.yaml",
         str(tmp_path / "proxy.db"),
-    )
-    client = TestClient(create_app(proxy, token=token))
-    resp = client.post(
-        "/mcp",
-        json={
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": "get_weather", "arguments": {"city": "Utrecht"}},
-        },
-    )
-    assert resp.status_code == 401
+    ) as proxy:
+        client = TestClient(create_app(proxy, token=token))
+        resp = client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "get_weather", "arguments": {"city": "Utrecht"}},
+            },
+        )
+        assert resp.status_code == 401

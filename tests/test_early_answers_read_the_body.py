@@ -159,13 +159,13 @@ def service_app(tmp_path: Path) -> Any:
 
 
 @pytest.fixture
-def mcp_app(tmp_path: Path) -> Any:
-    proxy = Proxy(
+def mcp_app(tmp_path: Path) -> Iterator[Any]:
+    with Proxy(
         f'"{sys.executable}" -m onedoor.mcp.demo_server',
         ROOT / "config" / "mcp_policies.yaml",
         str(tmp_path / "proxy.db"),
-    )
-    return create_mcp_app(proxy, origin_allow=frozenset({"http://ok.test"}), token=TOKEN)
+    ) as proxy:
+        yield create_mcp_app(proxy, origin_allow=frozenset({"http://ok.test"}), token=TOKEN)
 
 
 @pytest.fixture
@@ -372,17 +372,17 @@ def _call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_the_mcp_gateway_still_answers_a_call_that_reads_its_own_body(tmp_path: Path) -> None:
-    proxy = Proxy(
+    with Proxy(
         f'"{sys.executable}" -m onedoor.mcp.demo_server',
         ROOT / "config" / "mcp_policies.yaml",
         str(tmp_path / "proxy.db"),
-    )
-    client = TestClient(create_mcp_app(proxy))
-    resp = client.post("/mcp", json=_call("get_weather", {"city": "Utrecht"}))
-    assert resp.status_code == 200
-    assert resp.json()["id"] == 1
-    note = client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"})
-    assert note.status_code == 202
+    ) as proxy:
+        client = TestClient(create_mcp_app(proxy))
+        resp = client.post("/mcp", json=_call("get_weather", {"city": "Utrecht"}))
+        assert resp.status_code == 200
+        assert resp.json()["id"] == 1
+        note = client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+        assert note.status_code == 202
 
 
 def test_a_route_that_reads_its_own_large_body_gets_no_limit(service_app: Any) -> None:

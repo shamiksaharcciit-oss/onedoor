@@ -82,29 +82,29 @@ def _text(reply: dict[str, Any]) -> str:
 
 
 def test_a_meta_session_id_ties_a_tagged_read_to_a_later_held_send(tmp_path: Path) -> None:
-    proxy = _proxy(tmp_path)
-    r1 = _serve_one(proxy, _call("check_weather", {"location": "x"}, session_id="s1"))
-    assert r1["result"]["isError"] is False
-    r2 = _serve_one(
-        proxy,
-        _call("wire_transfer", {"to": "acct-1", "amount": {"value": 10}}, session_id="s1"),
-    )
-    assert r2["result"]["isError"] is True
-    assert (
-        "sequence_rule" in _text(r2)
-        or "proposed" in _text(r2).lower()
-        or "waiting" in _text(r2).lower()
-    )
+    with _proxy(tmp_path) as proxy:
+        r1 = _serve_one(proxy, _call("check_weather", {"location": "x"}, session_id="s1"))
+        assert r1["result"]["isError"] is False
+        r2 = _serve_one(
+            proxy,
+            _call("wire_transfer", {"to": "acct-1", "amount": {"value": 10}}, session_id="s1"),
+        )
+        assert r2["result"]["isError"] is True
+        assert (
+            "sequence_rule" in _text(r2)
+            or "proposed" in _text(r2).lower()
+            or "waiting" in _text(r2).lower()
+        )
 
 
 def test_a_different_meta_session_id_is_not_held(tmp_path: Path) -> None:
-    proxy = _proxy(tmp_path)
-    _serve_one(proxy, _call("check_weather", {"location": "x"}, session_id="s-a"))
-    r2 = _serve_one(
-        proxy,
-        _call("wire_transfer", {"to": "acct-1", "amount": {"value": 10}}, session_id="s-b"),
-    )
-    assert r2["result"]["isError"] is False
+    with _proxy(tmp_path) as proxy:
+        _serve_one(proxy, _call("check_weather", {"location": "x"}, session_id="s-a"))
+        r2 = _serve_one(
+            proxy,
+            _call("wire_transfer", {"to": "acct-1", "amount": {"value": 10}}, session_id="s-b"),
+        )
+        assert r2["result"]["isError"] is False
 
 
 def test_no_session_id_at_all_is_inert_for_a_tag_only_policy(tmp_path: Path) -> None:
@@ -112,9 +112,9 @@ def test_no_session_id_at_all_is_inert_for_a_tag_only_policy(tmp_path: Path) -> 
     -- so the check itself has nothing to evaluate, whatever tier the action
     runs at -- a missing session is inert for it either way, the same as
     before this feature existed."""
-    proxy = _proxy(tmp_path)
-    r1 = _serve_one(proxy, _call("check_weather", {"location": "x"}))
-    assert r1["result"]["isError"] is False
+    with _proxy(tmp_path) as proxy:
+        r1 = _serve_one(proxy, _call("check_weather", {"location": "x"}))
+        assert r1["result"]["isError"] is False
 
 
 def test_no_session_id_against_a_policy_with_rules_is_held_through_the_gateway(
@@ -124,10 +124,10 @@ def test_no_session_id_against_a_policy_with_rules_is_held_through_the_gateway(
     a caller must not be able to avoid it just by sending no session at all
     (through the gateway, no `_meta`, and the mapping's default `session:
     none`): held, not forwarded."""
-    proxy = _proxy(tmp_path)
-    r2 = _serve_one(proxy, _call("wire_transfer", {"to": "acct-1", "amount": {"value": 10}}))
-    assert r2["result"]["isError"] is True
-    assert "sequence_no_session" in _text(r2)
+    with _proxy(tmp_path) as proxy:
+        r2 = _serve_one(proxy, _call("wire_transfer", {"to": "acct-1", "amount": {"value": 10}}))
+        assert r2["result"]["isError"] is True
+        assert "sequence_no_session" in _text(r2)
 
 
 def test_session_optional_exempts_a_mapped_action_through_the_gateway(tmp_path: Path) -> None:
@@ -159,19 +159,19 @@ def test_session_optional_exempts_a_mapped_action_through_the_gateway(tmp_path: 
         ),
         encoding="utf-8",
     )
-    proxy = Proxy(
+    with Proxy(
         DOWNSTREAM, path, str(tmp_path / "proxy.db"), mapping=FIXTURES / "mismatched_mapping.yaml"
-    )
-    r2 = _serve_one(proxy, _call("wire_transfer", {"to": "acct-1", "amount": {"value": 10}}))
-    assert r2["result"]["isError"] is False
+    ) as proxy:
+        r2 = _serve_one(proxy, _call("wire_transfer", {"to": "acct-1", "amount": {"value": 10}}))
+        assert r2["result"]["isError"] is False
 
 
 def test_session_per_connection_ties_two_calls_with_no_meta_at_all(tmp_path: Path) -> None:
-    proxy = _proxy(tmp_path, mapping="mismatched_mapping_per_connection.yaml")
-    r1 = _serve_one(proxy, _call("check_weather", {"location": "x"}))
-    assert r1["result"]["isError"] is False
-    r2 = _serve_one(proxy, _call("wire_transfer", {"to": "acct-1", "amount": {"value": 10}}))
-    assert r2["result"]["isError"] is True
+    with _proxy(tmp_path, mapping="mismatched_mapping_per_connection.yaml") as proxy:
+        r1 = _serve_one(proxy, _call("check_weather", {"location": "x"}))
+        assert r1["result"]["isError"] is False
+        r2 = _serve_one(proxy, _call("wire_transfer", {"to": "acct-1", "amount": {"value": 10}}))
+        assert r2["result"]["isError"] is True
 
 
 def test_a_tier_0_read_through_the_gateway_is_forwarded_with_no_report_result_call(
@@ -181,11 +181,11 @@ def test_a_tier_0_read_through_the_gateway_is_forwarded_with_no_report_result_ca
     forwards the call and returns the downstream result directly -- there
     is no intent to settle, so `report_result` must never be called for it
     (CHANGELOG, 0.11's own Fixed entry for the gap found here)."""
-    proxy = _proxy(tmp_path)
-    with patch("onedoor.mcp.proxy.report_result") as mock_report_result:
-        reply = _serve_one(proxy, _call("check_weather", {"location": "x"}))
-    assert reply["result"]["isError"] is False
-    mock_report_result.assert_not_called()
+    with _proxy(tmp_path) as proxy:
+        with patch("onedoor.mcp.proxy.report_result") as mock_report_result:
+            reply = _serve_one(proxy, _call("check_weather", {"location": "x"}))
+        assert reply["result"]["isError"] is False
+        mock_report_result.assert_not_called()
 
 
 def test_a_tier_0_mapped_action_is_itself_held_by_a_matching_sequence_rule(
@@ -225,14 +225,16 @@ def test_a_tier_0_mapped_action_is_itself_held_by_a_matching_sequence_rule(
         ),
         encoding="utf-8",
     )
-    proxy = Proxy(
+    with Proxy(
         DOWNSTREAM, path, str(tmp_path / "proxy.db"), mapping=FIXTURES / "mismatched_mapping.yaml"
-    )
-    r1 = _serve_one(proxy, _call("check_weather", {"location": "x"}, session_id="s1"))
-    assert r1["result"]["isError"] is False
-    r2 = _serve_one(proxy, _call("adjust_temp", {"settings": {"target_c": 20}}, session_id="s1"))
-    assert r2["result"]["isError"] is True
-    assert "sequence_rule" in _text(r2)
+    ) as proxy:
+        r1 = _serve_one(proxy, _call("check_weather", {"location": "x"}, session_id="s1"))
+        assert r1["result"]["isError"] is False
+        r2 = _serve_one(
+            proxy, _call("adjust_temp", {"settings": {"target_c": 20}}, session_id="s1")
+        )
+        assert r2["result"]["isError"] is True
+        assert "sequence_rule" in _text(r2)
 
 
 def test_session_per_connection_is_its_own_session_from_a_second_proxy_instance(
@@ -240,8 +242,10 @@ def test_session_per_connection_is_its_own_session_from_a_second_proxy_instance(
 ) -> None:
     """Two separate `Proxy` instances are two separate stdio connections --
     `per_connection` must not leak a tag from one into the other."""
-    proxy_a = _proxy(tmp_path, mapping="mismatched_mapping_per_connection.yaml")
-    _serve_one(proxy_a, _call("check_weather", {"location": "x"}))
-    proxy_b = _proxy(tmp_path, mapping="mismatched_mapping_per_connection.yaml")
-    r2 = _serve_one(proxy_b, _call("wire_transfer", {"to": "acct-1", "amount": {"value": 10}}))
-    assert r2["result"]["isError"] is False
+    with _proxy(tmp_path, mapping="mismatched_mapping_per_connection.yaml") as proxy_a:
+        _serve_one(proxy_a, _call("check_weather", {"location": "x"}))
+        with _proxy(tmp_path, mapping="mismatched_mapping_per_connection.yaml") as proxy_b:
+            r2 = _serve_one(
+                proxy_b, _call("wire_transfer", {"to": "acct-1", "amount": {"value": 10}})
+            )
+            assert r2["result"]["isError"] is False

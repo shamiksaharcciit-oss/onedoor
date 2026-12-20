@@ -87,24 +87,24 @@ def test_the_downstream_tool_receives_the_original_argument_shape_on_an_approved
     tmp_path: Path,
 ) -> None:
     db_path = tmp_path / "proxy.db"
-    proxy = _proxy(tmp_path)
-    resp = _serve(proxy, CALL)[0]
-    assert "approval" in str(resp["result"]["content"][0]["text"])
+    with _proxy(tmp_path) as proxy:
+        resp = _serve(proxy, CALL)[0]
+        assert "approval" in str(resp["result"]["content"][0]["text"])
 
-    approval_id = int(
-        proxy.conn.execute("SELECT id FROM approvals WHERE state='pending'").fetchone()[0]
-    )
-    operator = Database(str(db_path)).connect()
-    with tx(operator) as conn:
-        approvals.cas_approve(conn, approval_id, "operator", now_utc())
+        approval_id = int(
+            proxy.conn.execute("SELECT id FROM approvals WHERE state='pending'").fetchone()[0]
+        )
+        operator = Database(str(db_path)).connect()
+        with tx(operator) as conn:
+            approvals.cas_approve(conn, approval_id, "operator", now_utc())
 
-    resp = _serve(proxy, _with_ref(CALL, approval_id))[0]
-    text = str(resp["result"]["content"][0]["text"])
-    assert resp["result"]["isError"] is False, text
+        resp = _serve(proxy, _with_ref(CALL, approval_id))[0]
+        text = str(resp["result"]["content"][0]["text"])
+        assert resp["result"]["isError"] is False, text
 
-    received = json.loads(text.split("received_arguments=", 1)[1])
-    assert received == {
-        "to": "acme",
-        "amount": {"value": 250.0, "currency": "EUR"},
-        "memo": "invoice 42",
-    }
+        received = json.loads(text.split("received_arguments=", 1)[1])
+        assert received == {
+            "to": "acme",
+            "amount": {"value": 250.0, "currency": "EUR"},
+            "memo": "invoice 42",
+        }

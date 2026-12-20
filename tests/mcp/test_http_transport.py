@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -21,13 +22,13 @@ ROOT = Path(__file__).parent.parent.parent
 
 
 @pytest.fixture
-def client(tmp_path: Path) -> TestClient:
-    proxy = Proxy(
+def client(tmp_path: Path) -> Iterator[TestClient]:
+    with Proxy(
         f'"{sys.executable}" -m onedoor.mcp.demo_server',
         ROOT / "config" / "mcp_policies.yaml",
         str(tmp_path / "proxy.db"),
-    )
-    return TestClient(create_app(proxy))
+    ) as proxy:
+        yield TestClient(create_app(proxy))
 
 
 def _call(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -76,41 +77,42 @@ def test_a_notification_gets_a_bare_202_and_no_body_over_http(client: TestClient
 def test_the_kill_switch_clamps_over_http_the_same_as_stdio(tmp_path: Path) -> None:
     from onedoor.guardrail import killswitch
 
-    proxy = Proxy(
+    with Proxy(
         f'"{sys.executable}" -m onedoor.mcp.demo_server',
         ROOT / "config" / "mcp_policies.yaml",
         str(tmp_path / "proxy.db"),
-    )
-    killswitch.set_engaged(proxy.conn, True, origin="operator")
-    http_client = TestClient(create_app(proxy))
-    # A read stays exempt (tier clamps to OBSERVE, which still executes);
-    # the actuation is denied with reason kill_switch, same as stdio.
-    resp = http_client.post("/mcp", json=_call("set_thermostat", {"temperature": 20}))
-    body = resp.json()
-    assert body["result"]["isError"] is True
-    assert "kill_switch" in _text(body)
+    ) as proxy:
+        killswitch.set_engaged(proxy.conn, True, origin="operator")
+        http_client = TestClient(create_app(proxy))
+        # A read stays exempt (tier clamps to OBSERVE, which still executes);
+        # the actuation is denied with reason kill_switch, same as stdio.
+        resp = http_client.post("/mcp", json=_call("set_thermostat", {"temperature": 20}))
+        body = resp.json()
+        assert body["result"]["isError"] is True
+        assert "kill_switch" in _text(body)
 
 
 def test_refusing_to_bind_beyond_127_0_0_1(tmp_path: Path) -> None:
-    proxy = Proxy(
+    with Proxy(
         f'"{sys.executable}" -m onedoor.mcp.demo_server',
         ROOT / "config" / "mcp_policies.yaml",
         str(tmp_path / "proxy.db"),
-    )
-    with pytest.raises(ValueError, match="127.0.0.1"):
-        run(proxy, "0.0.0.0", 8765)
+    ) as proxy:
+        with pytest.raises(ValueError, match="127.0.0.1"):
+            run(proxy, "0.0.0.0", 8765)
 
 
 # --- the Origin / Content-Type / bearer-token fix ----------------------------------
 
 
 @pytest.fixture
-def proxy(tmp_path: Path) -> Proxy:
-    return Proxy(
+def proxy(tmp_path: Path) -> Iterator[Proxy]:
+    with Proxy(
         f'"{sys.executable}" -m onedoor.mcp.demo_server',
         ROOT / "config" / "mcp_policies.yaml",
         str(tmp_path / "proxy.db"),
-    )
+    ) as proxy:
+        yield proxy
 
 
 def test_a_request_with_no_origin_header_still_works_with_the_default_empty_allow_list(

@@ -15,6 +15,14 @@ exists, and nothing stands in for it: code that imported it must import
 `onedoor.growth.upstream_policy` instead. A growth workflow's stored configuration and
 the policy file's format are unchanged.
 
+### Fixed
+
+A `Proxy` can now close what it opened. `Proxy.close()` ends its downstream MCP server and
+closes its store connection, and `with Proxy(...) as proxy:` does the same on exit.
+Before, nothing in the library could end the downstream server: it ran until the `Proxy`
+was garbage-collected or the process exited. `python -m onedoor.mcp.proxy` now closes its
+proxy when it stops.
+
 ## 0.15.0 — 2026-12-16
 
 ### Added

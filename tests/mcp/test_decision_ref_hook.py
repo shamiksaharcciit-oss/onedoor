@@ -41,19 +41,19 @@ def _proxy(*, issuer: str | None = ISSUER) -> Proxy:
 
 
 def test_no_issuer_configured_the_hook_stays_none() -> None:
-    proxy = _proxy(issuer=None)
-    assert proxy.last_decision_ref is None
-    proxy.handle_tools_call(
-        {
-            "id": 1,
-            "method": "tools/call",
-            "params": {
-                "name": "send_payment",
-                "arguments": {"payee": "webshop", "amount_eur": AMOUNT_EUR},
-            },
-        }
-    )
-    assert proxy.last_decision_ref is None
+    with _proxy(issuer=None) as proxy:
+        assert proxy.last_decision_ref is None
+        proxy.handle_tools_call(
+            {
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "send_payment",
+                    "arguments": {"payee": "webshop", "amount_eur": AMOUNT_EUR},
+                },
+            }
+        )
+        assert proxy.last_decision_ref is None
 
 
 def test_last_bound_permit_exists_and_stays_none_with_no_bound_permit_policy() -> None:
@@ -66,65 +66,65 @@ def test_last_bound_permit_exists_and_stays_none_with_no_bound_permit_policy() -
     that honestly (`None`, never a guess) rather than this test claiming more
     than the demo config supports.
     """
-    proxy = _proxy()
-    assert proxy.last_bound_permit is None
-    proxy.handle_tools_call(
-        {
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": "get_weather", "arguments": {"city": "Amsterdam"}},
-        }
-    )
-    assert proxy.last_decision_ref is not None, "the call itself must have gone through"
-    assert proxy.last_bound_permit is None
+    with _proxy() as proxy:
+        assert proxy.last_bound_permit is None
+        proxy.handle_tools_call(
+            {
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "get_weather", "arguments": {"city": "Amsterdam"}},
+            }
+        )
+        assert proxy.last_decision_ref is not None, "the call itself must have gone through"
+        assert proxy.last_bound_permit is None
 
 
 def test_a_proposed_call_is_obtainable_through_the_hook() -> None:
-    proxy = _proxy()
-    assert proxy.last_decision_ref is None
-    proxy.handle_tools_call(
-        {
+    with _proxy() as proxy:
+        assert proxy.last_decision_ref is None
+        proxy.handle_tools_call(
+            {
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "send_payment",
+                    "arguments": {"payee": "webshop", "amount_eur": AMOUNT_EUR},
+                },
+            }
+        )
+        ref = proxy.last_decision_ref
+        assert ref is not None
+        assert ref.verdict == "propose"
+        assert ref.issuer == ISSUER
+
+
+def test_a_resumed_approval_is_obtainable_through_the_hook() -> None:
+    with _proxy() as proxy:
+        # Decimal, as `serve` would hand it over: JSON numbers are parsed as Decimal there.
+        call: dict[str, Any] = {
             "id": 1,
             "method": "tools/call",
             "params": {
                 "name": "send_payment",
-                "arguments": {"payee": "webshop", "amount_eur": AMOUNT_EUR},
+                "arguments": {"payee": "webshop", "amount_eur": Decimal("49.99")},
             },
         }
-    )
-    ref = proxy.last_decision_ref
-    assert ref is not None
-    assert ref.verdict == "propose"
-    assert ref.issuer == ISSUER
+        proxy.handle_tools_call(call)
+        propose_ref = proxy.last_decision_ref
+        assert propose_ref is not None
 
-
-def test_a_resumed_approval_is_obtainable_through_the_hook() -> None:
-    proxy = _proxy()
-    # Decimal, as `serve` would hand it over: JSON numbers are parsed as Decimal there.
-    call: dict[str, Any] = {
-        "id": 1,
-        "method": "tools/call",
-        "params": {
-            "name": "send_payment",
-            "arguments": {"payee": "webshop", "amount_eur": Decimal("49.99")},
-        },
-    }
-    proxy.handle_tools_call(call)
-    propose_ref = proxy.last_decision_ref
-    assert propose_ref is not None
-
-    approval_id = int(
-        proxy.conn.execute("SELECT id FROM approvals WHERE state='pending'").fetchone()[0]
-    )
-    # The operator approves outside the agent's channel; the agent then presents it.
-    with tx(proxy.conn):
-        approvals.cas_approve(proxy.conn, approval_id, "operator", now_utc())
-    call["params"]["_meta"] = {"onedoor/approval_ref": approval_id}
-    proxy.handle_tools_call({**call, "id": 2})
-    resume_ref = proxy.last_decision_ref
-    assert resume_ref is not None
-    assert resume_ref.verdict == "permit"
-    assert resume_ref.request_id != propose_ref.request_id
+        approval_id = int(
+            proxy.conn.execute("SELECT id FROM approvals WHERE state='pending'").fetchone()[0]
+        )
+        # The operator approves outside the agent's channel; the agent then presents it.
+        with tx(proxy.conn):
+            approvals.cas_approve(proxy.conn, approval_id, "operator", now_utc())
+        call["params"]["_meta"] = {"onedoor/approval_ref": approval_id}
+        proxy.handle_tools_call({**call, "id": 2})
+        resume_ref = proxy.last_decision_ref
+        assert resume_ref is not None
+        assert resume_ref.verdict == "permit"
+        assert resume_ref.request_id != propose_ref.request_id
 
 
 def test_serve_handles_one_call_at_a_time_so_last_decision_ref_is_safe() -> None:
@@ -144,38 +144,38 @@ def test_serve_handles_one_call_at_a_time_so_last_decision_ref_is_safe() -> None
     that the hook ends up holding the SECOND call's own reference -- the
     shape a race would get wrong.
     """
-    proxy = _proxy()
-    lines = io.StringIO(
-        json.dumps(
-            {
-                "id": 1,
-                "method": "tools/call",
-                "params": {"name": "get_weather", "arguments": {"city": "Amsterdam"}},
-            }
+    with _proxy() as proxy:
+        lines = io.StringIO(
+            json.dumps(
+                {
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": "get_weather", "arguments": {"city": "Amsterdam"}},
+                }
+            )
+            + "\n"
+            + json.dumps(
+                {
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {"name": "get_weather", "arguments": {"city": "Utrecht"}},
+                }
+            )
+            + "\n"
         )
-        + "\n"
-        + json.dumps(
-            {
-                "id": 2,
-                "method": "tools/call",
-                "params": {"name": "get_weather", "arguments": {"city": "Utrecht"}},
-            }
-        )
-        + "\n"
-    )
-    out = io.StringIO()
-    proxy.serve(lines, out)
+        out = io.StringIO()
+        proxy.serve(lines, out)
 
-    responses = [json.loads(line) for line in out.getvalue().splitlines()]
-    assert len(responses) == 2
-    assert responses[0]["id"] == 1
-    assert "Amsterdam" in responses[0]["result"]["content"][0]["text"]
-    assert responses[1]["id"] == 2
-    assert "Utrecht" in responses[1]["result"]["content"][0]["text"]
+        responses = [json.loads(line) for line in out.getvalue().splitlines()]
+        assert len(responses) == 2
+        assert responses[0]["id"] == 1
+        assert "Amsterdam" in responses[0]["result"]["content"][0]["text"]
+        assert responses[1]["id"] == 2
+        assert "Utrecht" in responses[1]["result"]["content"][0]["text"]
 
-    final_ref = proxy.last_decision_ref
-    assert final_ref is not None
-    row = proxy.conn.execute(
-        "SELECT request_id FROM actions_audit WHERE kind='exec_intent' ORDER BY id DESC LIMIT 1"
-    ).fetchone()
-    assert str(final_ref.request_id) == row["request_id"]
+        final_ref = proxy.last_decision_ref
+        assert final_ref is not None
+        row = proxy.conn.execute(
+            "SELECT request_id FROM actions_audit WHERE kind='exec_intent' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        assert str(final_ref.request_id) == row["request_id"]
