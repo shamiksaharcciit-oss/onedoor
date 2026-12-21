@@ -31,7 +31,7 @@ _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _REQUIRED_KEYS = {"schema", "created_at", "unicode_version", "evidence",
                   "instrument", "trust", "verdict", "e_digest", "i_digest",
                   "t_digest", "v_digest", "anchor_ref", "manifest_id"}
-_OPTIONAL_KEYS = {"fidelity"}  # "exact" | "attested" (Arm-E vs alignment-inferred)
+_OPTIONAL_KEYS = {"fidelity"}  # "exact" (primitive-carried) | "attested" (alignment-inferred)
 
 
 def load_evidence(path: Path) -> list[dict]:
