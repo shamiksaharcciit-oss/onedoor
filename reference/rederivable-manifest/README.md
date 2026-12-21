@@ -17,7 +17,7 @@ schema, checks the `schema` field, and refuses evidence-ref path traversal. **v3
 structural check descends into nested objects, so `validate.py` and
 the normative schema agree at every level (the self-test reproduces a nested
 extra-field smuggle and both reject it); an OPTIONAL `fidelity` field (`"exact" | "attested"`)
-gives Arm-E vs Arm-W receipts on-face distinguishability (a different axis from
+tells on a receipt's face whether its input provenance is exact or attested (a different axis from
 `trust.set`); the self-test seals only into a temp dir, never the artifact's own
 `manifests/` (closing the stray-receipt trap found on a no-unlink mount); and a
 **non-ASCII, UCD-sensitive fixture** ships (`evidence/replies_unicode.jsonl`, sealed
@@ -32,7 +32,7 @@ receipts.
 - **onedoor `ND-017`** (content-addressed re-derivable receipts): the receipt-envelope
   columns and this schema are the reference shape; `canonical.py` is the frozen
   preimage definition shared with `ND-001`'s hash chain.
-- **Forensics experiment, Phase 2 (Arm E)**: `canonical.py` + the manifest shape are
+- **Per-stage attribution instruments**: `canonical.py` + the manifest shape are
   the receipt layer; the instrument generalises from verdicts to per-stage
   attributions (same envelope, new `I` preimage — which is why `I` is opaque).
 
