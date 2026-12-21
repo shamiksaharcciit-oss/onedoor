@@ -752,6 +752,12 @@ def create_app(
             was_replay = audit.result_for_request_id(state.conn, request.request_id) is not None
             principal = state.principal(_key)
             binding = growth_gate.binding_for(state.conn, _key)
+            # onedoor 0.16: the outside identity an admin bound to this decide key, read
+            # from the key store -- never from the body, whatever it claims. Recorded, not
+            # verified. A grown node's key is onedoor's own and carries none.
+            agent_identity_json = None
+            if binding is None:
+                agent_identity_json = state.key_store.agent_identity_for(_key)
             if binding is not None:
                 # onedoor 0.15: a grown node, acting under its own key. Refused here, and
                 # audited, before the ordinary decision when its binding, status or
@@ -768,6 +774,7 @@ def create_app(
                 principal=principal,
                 thread_id=body.thread_id,
                 tool_call_id=body.tool_call_id,
+                agent_identity_json=agent_identity_json,
             )
         reply = _decide_reply(outcome, state)
         record_decision(body.action_type, reply.decision, reply.reason, reply.effective_tier)

@@ -26,6 +26,7 @@ any session exists.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from html import escape
 from typing import TYPE_CHECKING, Any
@@ -101,13 +102,15 @@ def _keys_page_html(
             f"<td>{escape(stored.role)}</td>"
             f"<td>{escape(stored.label)}</td>"
             f"<td>{escape(stored.principal or '')}</td>"
+            f"<td>{_identity_cell(stored.agent_identity_json)}</td>"
             f"<td>{escape(stored.created_at)}</td>"
             f"<td>{status}</td>"
             f"<td>{actions}</td>"
             "</tr>"
         )
     table = (
-        "<table><tr><th>id</th><th>role</th><th>label</th><th>name</th><th>created</th>"
+        "<table><tr><th>id</th><th>role</th><th>label</th><th>name</th>"
+        "<th>agent identity (recorded, not verified)</th><th>created</th>"
         "<th>status</th><th>actions</th></tr>" + "".join(rows) + "</table>"
     )
     revealed = ""
@@ -124,6 +127,25 @@ def _keys_page_html(
         "<label>Label <input name='label' autocomplete='off'></label>"
         "<label>Name (decide keys only; optional; set once, never changed) "
         "<input name='principal' autocomplete='off'></label>"
+        "<fieldset><legend>Agent identity (decide keys only; optional; bound once, never "
+        "changed). onedoor records it on every decision made with this key; it does not "
+        "verify it.</legend>"
+        "<label>Profile <select name='ai_profile'><option value=''>none</option>"
+        "<option value='wag-02'>wag-02</option>"
+        "<option value='entra-agent-id'>entra-agent-id</option>"
+        "<option value='other'>other</option></select></label>"
+        "<label>Issuer <input name='ai_issuer' autocomplete='off'></label>"
+        "<label>Tenant (optional) <input name='ai_tenant' autocomplete='off'></label>"
+        "<label>Subject <input name='ai_subject' autocomplete='off'></label>"
+        "<label>On behalf of: issuer (optional) "
+        "<input name='ai_obo_issuer' autocomplete='off'></label>"
+        "<label>On behalf of: tenant (optional) "
+        "<input name='ai_obo_tenant' autocomplete='off'></label>"
+        "<label>On behalf of: subject (optional; can name a person) "
+        "<input name='ai_obo_subject' autocomplete='off'></label>"
+        "<label>More (optional; one name=value per line) "
+        "<textarea name='ai_more'></textarea></label>"
+        "</fieldset>"
         "<label>Your password "
         "<input name='password' type='password' autocomplete='current-password'></label>"
         "<button type='submit'>Create key</button></form>"
@@ -132,6 +154,56 @@ def _keys_page_html(
     return (
         f"<h1>Service keys</h1>{message_html}{revealed}<h2>Existing keys</h2>{table}{create_form}"
     )
+
+
+_IDENTITY_FIELDS = {
+    "ai_profile": "profile",
+    "ai_issuer": "issuer",
+    "ai_tenant": "tenant",
+    "ai_subject": "subject",
+}
+_OBO_FIELDS = {"ai_obo_issuer": "issuer", "ai_obo_tenant": "tenant", "ai_obo_subject": "subject"}
+
+
+def identity_from_form(fields: dict[str, str]) -> dict[str, object] | None:
+    """The agent identity the create form gives, or None when every identity field is
+    blank. Any other `ai_` field is passed through under its own name, so the binding's
+    validation refuses it by name (`ai_tokens` as `tokens`, `ai_source` as `source`)."""
+    given = {k: v.strip() for k, v in fields.items() if k.startswith("ai_") and v.strip()}
+    if not given:
+        return None
+    identity: dict[str, object] = {}
+    obo: dict[str, object] = {}
+    for name, value in given.items():
+        if name in _IDENTITY_FIELDS:
+            identity[_IDENTITY_FIELDS[name]] = value
+        elif name in _OBO_FIELDS:
+            obo[_OBO_FIELDS[name]] = value
+        elif name == "ai_more":
+            more: dict[str, str] = {}
+            for line in value.splitlines():
+                if line.strip():
+                    key, sep, val = line.partition("=")
+                    more[key.strip()] = val.strip() if sep else ""
+            identity["more"] = more
+        else:
+            identity[name[len("ai_") :]] = value
+    if obo:
+        identity["on_behalf_of"] = obo
+    return identity
+
+
+def _identity_cell(agent_identity_json: str | None) -> str:
+    if agent_identity_json is None:
+        return ""
+    entry = json.loads(agent_identity_json)[0]
+    parts = [f"{entry['profile']}: {entry['issuer']}"]
+    if "tenant" in entry:
+        parts.append(f"tenant {entry['tenant']}")
+    parts.append(f"subject {entry['subject']}")
+    if "on_behalf_of" in entry:
+        parts.append("on behalf of someone")
+    return escape(", ".join(parts))
 
 
 def install_key_routes(
@@ -218,6 +290,7 @@ def install_key_routes(
                 label=fields.get("label", ""),
                 actor=session.username,
                 principal=fields.get("principal", "").strip() or None,
+                agent_identity=identity_from_form(fields),
             )
         except KeyStoreError as exc:
             return HTMLResponse(

@@ -1,4 +1,4 @@
-# The onedoor row preimage — `onedoor/row-preimage/8`
+# The onedoor row preimage — `onedoor/row-preimage/9`
 
 **Normative.** This document defines the exact bytes that `actions_audit.row_hash`
 is computed over. It is written so an implementer with no access to the Python source
@@ -136,6 +136,7 @@ Order is fixed. **Reordering is a new preimage version, not a refactor.**
 | 35 | `resume_digest_actual` | generated — UTF-8, the digest hex. **`/6` and later only** |
 | 36 | `permit_jti` | generated — UTF-8, the minted identifier. **`/7` and later only** |
 | 37 | `resume_key_principal_mismatch` | generated — `1` or `0`, ASCII. **`/8` and later only** |
+| 38 | `agent_identity_json` | generated — UTF-8, the canonical JSON as stored (copied from the key store, not re-rendered). **`/9` only, and only on a row that carries it** |
 
 **E10 at the boundary: the preimage performs no normalisation of its own.**
 It seals what the row holds, exactly. A "generated" field was already canonicalised
@@ -220,12 +221,20 @@ and **not** "failed". It is both, stated per region.
 | `onedoor/row-preimage/6` | §3 rows 1–35 | `resume_digest_expected`, `resume_digest_actual` (migration `0031`) |
 | `onedoor/row-preimage/7` | §3 rows 1–36 | `permit_jti` (migration `0032`) |
 | `onedoor/row-preimage/8` | §3 rows 1–37 | `resume_key_principal_mismatch` (migration `0051`) |
+| `onedoor/row-preimage/9` | §3 rows 1–38 | `agent_identity_json` (migration `0065`) |
 
 **A version is chosen per row, recorded in the row, and stated inside the hash.** The
 `preimage_version` column is a hint that lets a verifier pick the right field order
 without guessing; the magic string inside the preimage is the authority. A row claiming
 `/1` in its hint but sealed under `/2` fails verification under `/1`, which is the
 correct outcome — a lying hint produces detection.
+
+**Since `/9`, the writer chooses the version from the row's own fields.** A row
+carrying `agent_identity_json` is sealed `/9`; a row without it is sealed `/8`, byte for
+byte as before `/9` existed, so a deployment that binds no agent identity keeps writing
+exactly the rows, hashes and `decision_digest`s it wrote before. A `/9` row never has
+field 38 absent, and an `/8` row never has it set. A verifier needs nothing new for
+this: it reads each row's version from its hint, as it always has.
 
 **An absent hint means `/1`**, by the same absent-means-the-earlier-thing rule as an
 unstamped `protocol` column meaning `aadp/0.1`.

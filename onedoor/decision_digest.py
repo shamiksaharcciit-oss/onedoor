@@ -42,6 +42,7 @@ OMIT_WHEN_NONE: tuple[str, ...] = (
     "packet_format",
     "basis",
     "renderer",
+    "agent_identity_json",
 )
 """Columns omitted from `canonical_row_record` when `None`, each because a row
 sealed before the column existed must not change digest the moment `ALTER
@@ -135,6 +136,12 @@ def canonical_row_record(row: sqlite3.Row | Mapping[str, object]) -> dict[str, o
     DOES resolve one (approve or deny) sets real values for the first three
     (`renderer` stays `None` even then, unless something actually drew a
     page), which ARE included.
+
+    `agent_identity_json` (migration `0065`, onedoor 0.16) is the same exception
+    again: `None` on every row before `0065`, and `None` on every row whose
+    decide key has no agent identity bound, before or after -- only a row made
+    with a bound key sets a real value, which IS included (and tampering with
+    it moves the digest, same as any other column).
     """
     keys = row.keys()
     record: dict[str, object] = {}

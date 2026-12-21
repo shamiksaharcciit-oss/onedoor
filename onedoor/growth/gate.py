@@ -256,14 +256,26 @@ def _key_sha(raw_key: str) -> str:
     return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
 
 
+NODE_REVERSED = "node_reversed"
+"""Interface 0.5 §5: the `node_key_refused` reason for a spawn whose node was reversed
+before its first `permitted` response. No key is issued, then or later."""
+
+
 def issue_node_key(conn: sqlite3.Connection, workflow: str, node_id: str) -> str | None:
     """The node's key, created now, once: its sha256 and binding are written in this
-    transaction, and the key is returned to be sent once. None if already issued."""
+    transaction, and the key is returned to be sent once. None if already issued, or
+    `NODE_REVERSED` (interface 0.5) if the node is reversed and no key was ever issued:
+    then nothing is written. A reversed node can't come back, so the refusal is final."""
     exists = conn.execute(
         "SELECT 1 FROM growth_node_keys WHERE workflow=? AND node_id=?", (workflow, node_id)
     ).fetchone()
     if exists is not None:
         return None
+    status = conn.execute(
+        "SELECT status FROM growth_nodes WHERE workflow=? AND node_id=?", (workflow, node_id)
+    ).fetchone()
+    if status is not None and status["status"] == "reversed":
+        return NODE_REVERSED
     raw_key = secrets.token_urlsafe(32)
     conn.execute(
         "INSERT INTO growth_node_keys (workflow, node_id, key_sha256, issued_at) VALUES (?,?,?,?)",
@@ -321,6 +333,9 @@ def answer(
         key = issue_node_key(conn, workflow, node_id)
         if key is None:
             reply["node_key_issued"] = True
+        elif key == NODE_REVERSED:
+            # Interface 0.5 §5: still `permitted` (it was), but no key for a reversed node.
+            reply["node_key_refused"] = NODE_REVERSED
         else:
             reply["node_key"] = key
     return reply
@@ -390,7 +405,14 @@ def graph_view(conn: sqlite3.Connection, workflow: str) -> dict[str, Any]:
     `strategy`, each only where its spawn carried one; the open confirm-tier requests with
     what each is for (`payload.request`); the workflow's state; and whether the kill switch
     is engaged, beside the state and not folded into it: the switch passes removals, a stop
-    does not."""
+    does not.
+
+    Interface 0.5 §7: a grown node whose key is not yet issued also carries `key_read`, the
+    id whose `GET .../requests/{id}` issues it: its permit's `payload.answers` for a
+    confirm-tier spawn, the permit's own `event_id` for an automatic one. Absent once the
+    key is issued, and never on an installed node. This view is served only by the graph
+    route, to the workflow's own authenticated requester key: `key_read` is in no wider
+    view, export or log."""
     from onedoor.growth import answers as growth_answers
     from onedoor.guardrail import killswitch
 
@@ -400,14 +422,19 @@ def graph_view(conn: sqlite3.Connection, workflow: str) -> dict[str, Any]:
         (workflow,),
     ):
         event = json.loads(row["event_json"])
-        births[event["payload"]["node_id"]] = event["payload"]
+        births[event["payload"]["node_id"]] = event
+    issued = {
+        r["node_id"]
+        for r in conn.execute("SELECT node_id FROM growth_node_keys WHERE workflow=?", (workflow,))
+    }
     nodes = []
     for row in conn.execute(
         "SELECT node_id, node_type, status, privilege_json FROM growth_nodes WHERE workflow=? "
         "ORDER BY node_id",
         (workflow,),
     ):
-        birth = births.get(row["node_id"], {})
+        born = births.get(row["node_id"])
+        birth = born["payload"] if born is not None else {}
         node: dict[str, Any] = {
             "node_id": row["node_id"],
             "node_type": row["node_type"],
@@ -420,6 +447,8 @@ def graph_view(conn: sqlite3.Connection, workflow: str) -> dict[str, Any]:
             node["specialises"] = birth["specialises"]
         if "strategy" in birth:
             node["strategy"] = birth["strategy"]
+        if born is not None and "installed" not in birth and row["node_id"] not in issued:
+            node["key_read"] = birth.get("answers", born["event_id"])
         nodes.append(node)
     open_requests = [
         {

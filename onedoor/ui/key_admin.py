@@ -19,9 +19,12 @@ revocation nobody can see happened.
 
 from __future__ import annotations
 
+import json
 import sqlite3
+from collections.abc import Mapping
 from datetime import UTC, datetime
 
+from onedoor.service.agent_identity import AgentIdentityError, binding_json
 from onedoor.service.key_store import KeyStore, KeyStoreError, StoredKey, validate_principal
 
 
@@ -37,30 +40,59 @@ def create_key(
     label: str,
     actor: str,
     principal: str | None = None,
+    agent_identity: Mapping[str, object] | None = None,
 ) -> tuple[StoredKey, str]:
     """`principal` (onedoor 0.15): a decide key's principal name, set once here. The audit
     row names the admin (`actor`), the name, and the new key's fingerprint, never the key;
-    the key is generated first so its fingerprint can be audited before it exists."""
-    if principal is None:
+    the key is generated first so its fingerprint can be audited before it exists.
+
+    `agent_identity` (onedoor 0.16): an outside identity to bind to a decide key, once.
+    Validated before anything is written (`AgentIdentityError` is raised as a
+    `KeyStoreError` naming the member); the audit row names its profile, issuer and
+    subject (never `on_behalf_of`, which can name a person). Recorded, not verified."""
+    bound: str | None = None
+    if agent_identity is not None:
+        if role != "decide":
+            raise KeyStoreError("only a decide key carries an agent identity")
+        try:
+            bound = binding_json(agent_identity)
+        except AgentIdentityError as exc:
+            raise KeyStoreError(f"agent identity refused: {exc}") from exc
+    if principal is None and bound is None:
         # An unnamed key: exactly the path every key took before names existed.
         audit_conn.execute(
             "INSERT INTO account_audit (username, event, actor, created_at) VALUES (?, ?, ?, ?)",
             (label, f"service key created ({role})", actor, _now_iso()),
         )
         return key_store.insert_new_key(role=role, label=label)
-    if role != "decide":
-        raise KeyStoreError("only a decide key carries a principal name")
-    validate_principal(principal)
+    if principal is not None:
+        if role != "decide":
+            raise KeyStoreError("only a decide key carries a principal name")
+        validate_principal(principal)
     raw_key = key_store.new_raw_key()
+    named = f", named {principal}" if principal is not None else ""
+    identity = ""
+    if bound is not None:
+        entry = json.loads(bound)[0]
+        identity = (
+            f", bound to agent identity profile {entry['profile']} issuer {entry['issuer']} "
+            f"subject {entry['subject']} (recorded, not verified)"
+        )
     event = (
-        f"service key created ({role}), named {principal}, "
+        f"service key created ({role}){named}{identity}, "
         f"fingerprint {key_store.fingerprint(raw_key)}"
     )
     audit_conn.execute(
         "INSERT INTO account_audit (username, event, actor, created_at) VALUES (?, ?, ?, ?)",
         (label, event, actor, _now_iso()),
     )
-    return key_store.insert_new_key(role=role, label=label, principal=principal, raw_key=raw_key)
+    return key_store.insert_new_key(
+        role=role,
+        label=label,
+        principal=principal,
+        raw_key=raw_key,
+        agent_identity_json=bound,
+    )
 
 
 def rotate_key(

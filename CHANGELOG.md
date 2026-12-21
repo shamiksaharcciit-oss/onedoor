@@ -7,6 +7,29 @@ not in this repository.
 
 ## 0.16.0 — Unreleased
 
+### Added
+
+A decide key can carry an outside agent identity, bound once when an admin creates the
+key in the management UI, and kept on rotation. onedoor copies it from the key store into
+every decision made with that key, as `agent_identity_json` in the decision row and the
+export. It is **recorded, not verified**: onedoor checks no token and asks no issuer, and
+never records a token. The members follow onetrace's receipt design for an agent identity
+(`profile`, `issuer`, `subject`, optionally `tenant`, `on_behalf_of` and `more`, with
+`source` always `configuration`). An identity sent in a request body is ignored. A grown
+node's key, an environment key and an in-process decision carry none. Bad input at
+creation is refused by name, with nothing written; the binding can't be changed
+afterwards (create a new key instead).
+
+The growth interface moves to 0.5. Until a grown node's key is issued, the graph names
+the read that issues it, as `key_read` on the node, so a client restarting with a node and
+no key on file can get the key. `key_read` is shown only to the workflow's own requester
+key. A spawn whose node is reversed before its first `permitted` response gets no key: the
+response says `"node_key_refused": "node_reversed"` instead, then and on every later read.
+
+`python -m tests.growth.serve_for_client` serves a real onedoor, on a temporary store with
+the console stand-in behind it, for a growth client's own tests. It is a test fixture, not
+a deployment.
+
 ### Changed
 
 The module that loads an upstream policy file is now `onedoor.growth.upstream_policy`,
@@ -14,6 +37,11 @@ and its class is `UpstreamPolicy`. The old import, `onedoor.growth.oneloop_polic
 exists, and nothing stands in for it: code that imported it must import
 `onedoor.growth.upstream_policy` instead. A growth workflow's stored configuration and
 the policy file's format are unchanged.
+
+The row preimage gains `/9`, which hashes `agent_identity_json`. The version is chosen
+per row: a row with an agent identity is sealed `/9`; a row without one is sealed `/8`,
+byte for byte as in 0.15, so its `row_hash`, its `decision_digest` and every
+`decision_ref` already issued for it are unchanged (`docs/row-preimage.md` §7).
 
 ### Fixed
 
