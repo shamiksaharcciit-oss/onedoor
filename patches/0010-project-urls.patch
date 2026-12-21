@@ -1,5 +1,5 @@
 From 0e0edfd465c725464cdcfc8e0e7a1a6ce5d46b20 Mon Sep 17 00:00:00 2001
-From: Shamik Saha <shamik.saha.rcciit@gmail.com>
+From: Shamik Saha <289018750+shamiksaharcciit-oss@users.noreply.github.com>
 Date: Tue, 18 Aug 2026 18:33:42 +0000
 Subject: [PATCH] packaging: project URLs so PyPI links back to the repo
 

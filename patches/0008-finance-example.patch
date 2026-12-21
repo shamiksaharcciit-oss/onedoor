@@ -1,5 +1,5 @@
 From ec7f0a5a2a4b57e28c2c2c48d8ac22564555e7dd Mon Sep 17 00:00:00 2001
-From: Shamik Saha <shamik.saha.rcciit@gmail.com>
+From: Shamik Saha <289018750+shamiksaharcciit-oss@users.noreply.github.com>
 Date: Tue, 18 Aug 2026 18:13:58 +0000
 Subject: [PATCH 2/2] examples: an accounts-payable agent that overspends its
  budget
