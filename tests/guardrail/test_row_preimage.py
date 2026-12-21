@@ -433,7 +433,7 @@ def test_the_spec_quotes_the_formula_rather_than_pointing_at_it() -> None:
 
     This exists because the previous citation did exactly that: two memos directed the
     encoding to follow a convention "read from the vendored files", and it was in
-    neither copy of that artifact. Escalation 008 was sustained, and the fix was to
+    neither copy of that artifact, so the citation pointed at nothing. The fix was to
     quote the formula inline. The test keeps the quotation from being replaced by a
     reference later, when nobody remembers why it was written out longhand.
     """
