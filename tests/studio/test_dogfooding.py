@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -40,24 +41,37 @@ WALKTHROUGH = ROOT / "docs" / "DOGFOODING.md"
 CHECKED_NOT_RUN = {
     "python -m venv .venv": "creating a virtualenv would test venv, not onedoor",
     '.venv/bin/pip install -e ".[studio]"': "installing needs the network CI does not give",
-    "python -m onedoor.studio --db onedoor.db --studio-db studio.db --port 8787": (
+    "onedoor ui --db onedoor.db --studio-db studio.db --policies no-policies.yaml --port 8787": (
         "it serves until stopped; its argv goes through the real parser instead"
     ),
-    "curl -X POST 'http://127.0.0.1:8787/drafts' --data-urlencode 'title=first policy set'": (
-        "CI need not have curl; the route and field it names are checked against the app"
+    (
+        "curl -X POST 'http://127.0.0.1:8787/drafts' "
+        '-b "onedoor_session_8787=$ONEDOOR_SESSION" -H "Origin: http://127.0.0.1:8787" '
+        "--data-urlencode 'title=first policy set'"
+    ): (
+        "CI need not have curl; the route and field it names are checked against the app, "
+        "and the session cookie and Origin it sends are the ones onedoor ui's gates read"
     ),
     # --- ND-056, the three authoring paths -------------------------------------------
-    "curl -X POST 'http://127.0.0.1:8787/drafts/upload' -F 'policy_file=@policies.yaml'": (
+    (
+        "curl -X POST 'http://127.0.0.1:8787/drafts/upload' "
+        '-b "onedoor_session_8787=$ONEDOOR_SESSION" -H "Origin: http://127.0.0.1:8787" '
+        "-F 'policy_file=@policies.yaml'"
+    ): (
         "CI need not have curl; the route and the file field it names are checked "
-        "against the app and against the upload form"
+        "against the app and against the upload form, and the session cookie and Origin "
+        "it sends are the ones onedoor ui's gates read"
     ),
     (
-        "curl -X POST 'http://127.0.0.1:8787/api/v1/drafts' -H 'Content-Type: "
+        "curl -X POST 'http://127.0.0.1:8787/api/v1/drafts' "
+        '-b "onedoor_session_8787=$ONEDOOR_SESSION" -H "Origin: http://127.0.0.1:8787" '
+        "-H 'Content-Type: "
         'application/json\' -d \'{"title":"from the api","rules":[{"action_type":'
         '"reports.read","tier":3}]}\''
     ): (
         "CI need not have curl; the route and the body's keys are checked against the "
-        "route the app serves"
+        "route the app serves, and the session cookie and Origin it sends are the ones "
+        "onedoor ui's gates read"
     ),
     (
         "export ONEDOOR_PROPOSER_ENDPOINT='https://your-endpoint/v1/chat/completions' "
@@ -103,7 +117,8 @@ def test_the_walkthrough_exists_and_has_commands() -> None:
 #: together must account for every command in the document — a command in neither is a
 #: command nobody checked, and it fails the test below rather than reaching a person.
 RUN = {
-    "python -m onedoor.studio --help",
+    "onedoor ui --help",
+    "python -c \"open('no-policies.yaml', 'w').write('policies: []\\n')\"",
     "python -m onedoor.studio.walkthrough --db onedoor.db",
     "python -m onedoor.studio.verify receipt.json snapshot.json",
 }
@@ -179,11 +194,18 @@ def _run(command: str, cwd: Path, timeout: int = 120) -> subprocess.CompletedPro
     A known trap: on Windows a bare `python3` prints "Python was not found" and exits
     0, so a gate can pass while running nothing. The document says `python` meaning the
     virtualenv's interpreter; here that is `sys.executable`, stated rather than assumed.
+
+    `onedoor ...` is the console script, which is `onedoor.ui.launcher:main` (asserted
+    against pyproject.toml below); it runs as this interpreter's own `-m onedoor.ui.launcher`.
     """
     parts = shlex.split(command)
-    assert parts[0] == "python", f"only `python ...` commands run here: {command}"
+    if parts[0] == "onedoor":
+        argv = [sys.executable, "-m", "onedoor.ui.launcher", *parts[1:]]
+    else:
+        assert parts[0] == "python", f"only `python ...` commands run here: {command}"
+        argv = [sys.executable, *parts[1:]]
     return subprocess.run(
-        [sys.executable, *parts[1:]],
+        argv,
         cwd=cwd,
         capture_output=True,
         text=True,
@@ -205,12 +227,13 @@ def test_step_3_the_start_command_is_accepted_by_the_parser(tmp_path) -> None:
 
     Its **arguments** are executed against the real parser, which is what could actually
     be wrong in a written command: a renamed flag, a changed default, a typo. Serving is
-    covered by `test_server_served.py`, over a real socket.
+    covered by `tests/ui/test_launcher_end_to_end.py`, which starts `onedoor ui` over
+    real sockets.
     """
-    from onedoor.studio.__main__ import main as studio_main
+    from onedoor.ui.launcher import run_ui
 
     command = next(c for c in _commands() if "--studio-db" in c and "--help" not in c)
-    argv = shlex.split(command)[3:]
+    argv = shlex.split(command)[2:]
     assert argv[0].startswith("--"), f"unexpected shape: {command}"
 
     import argparse
@@ -218,18 +241,46 @@ def test_step_3_the_start_command_is_accepted_by_the_parser(tmp_path) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--db")
     parser.add_argument("--studio-db")
+    parser.add_argument("--policies")
     parser.add_argument("--host")
     parser.add_argument("--port", type=int)
     parsed = parser.parse_args(argv)
     assert parsed.db == "onedoor.db", "the walkthrough's --db is not the one F-H needs"
     assert parsed.studio_db == "studio.db"
+    assert parsed.policies == "no-policies.yaml"
     assert parsed.port == 8787
 
     # And the real parser accepts the same argv, refusing on a bad flag rather than
     # silently ignoring it.
     with pytest.raises(SystemExit) as exit_info:
-        studio_main([*argv, "--not-a-flag"])
+        run_ui([*argv, "--not-a-flag"])
     assert exit_info.value.code == 2
+
+
+#: The listener the walkthrough's start command opens; the console's own Origin.
+CONSOLE_ORIGIN = "http://127.0.0.1:8787"
+
+
+def _cookie_and_origin(command: str) -> tuple[str, str]:
+    """The session cookie's name a curl POST line sends with `-b`, read from the
+    environment variable the walkthrough sets, and the Origin it states with `-H`."""
+    cookie = re.search(r'-b "([^"=]+)=\$ONEDOOR_SESSION"', command)
+    assert cookie is not None, f"this POST line sends no session cookie: {command}"
+    origin = re.search(r'-H "Origin: ([^"]+)"', command)
+    assert origin is not None, f"this POST line states no Origin: {command}"
+    return cookie.group(1), origin.group(1)
+
+
+def _admin_may_post(path: str) -> bool:
+    """The role `onedoor ui`'s gate requires for POST `path` is one the walkthrough's
+    signed-in admin has."""
+    from onedoor.ui import roles
+
+    required = roles.role_for("POST", path)
+    if required == roles.PUBLIC:
+        return True
+    assert isinstance(required, roles.Role)
+    return roles.satisfies(roles.Role.ADMIN, required)
 
 
 def test_step_5_the_curl_line_posts_where_the_app_actually_routes() -> None:
@@ -254,6 +305,13 @@ def test_step_5_the_curl_line_posts_where_the_app_actually_routes() -> None:
     finally:
         state.close()
     assert field == "title", f"the form field is named {field!r}, not `title`"
+
+    from onedoor.ui.cookies import session_cookie_name
+
+    cookie, origin = _cookie_and_origin(command)
+    assert cookie == session_cookie_name(8787)
+    assert origin == CONSOLE_ORIGIN
+    assert _admin_may_post(path)
 
 
 def test_step_7_the_decision_command_runs_and_writes_one_audit_row(tmp_path) -> None:
@@ -397,6 +455,13 @@ def test_step_9_the_upload_line_posts_where_the_app_routes_and_names_the_right_f
     assert "policy_file=@" in command
     assert 'name="policy_file"' in screens.upload_block()
 
+    from onedoor.ui.cookies import session_cookie_name
+
+    cookie, origin = _cookie_and_origin(command)
+    assert cookie == session_cookie_name(8787)
+    assert origin == CONSOLE_ORIGIN
+    assert _admin_may_post("/drafts/upload")
+
 
 def test_step_9_the_api_line_posts_where_the_app_routes_and_sends_keys_it_reads() -> None:
     import json as _json
@@ -416,6 +481,13 @@ def test_step_9_the_api_line_posts_where_the_app_routes_and_sends_keys_it_reads(
     from onedoor.studio import staging
 
     assert staging.staged_rule(_json.dumps(body["rules"][0])).loads
+
+    from onedoor.ui.cookies import session_cookie_name
+
+    cookie, origin = _cookie_and_origin(command)
+    assert cookie == session_cookie_name(8787)
+    assert origin == CONSOLE_ORIGIN
+    assert _admin_may_post(f"{api.API_ROOT}/drafts")
 
 
 def test_step_10_the_exports_name_the_variables_the_studio_reads() -> None:
@@ -458,3 +530,153 @@ def test_the_walkthrough_states_the_two_lists_and_does_not_merge_them() -> None:
 def test_the_walkthrough_says_submit_approves_nothing() -> None:
     text = WALKTHROUGH.read_text(encoding="utf-8")
     assert "**Submit approves\nnothing**" in text or "**Submit approves nothing**" in text
+
+
+# --- onedoor ui: what the walkthrough's commands stand on --------------------------------
+
+
+def test_the_onedoor_command_is_the_launchers_main() -> None:
+    """`_run` runs an `onedoor ...` line as `-m onedoor.ui.launcher`. That stands in for
+    the console script only while the console script IS that function."""
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert config["project"]["scripts"]["onedoor"] == "onedoor.ui.launcher:main"
+
+
+def test_step_3_the_empty_policy_file_command_runs_and_loads_zero_policies(tmp_path) -> None:
+    """The file the start command names with `--policies` is written by the walkthrough
+    itself, and it puts nothing in force: section 4's empty world depends on it."""
+    writers = [c for c in _commands() if c.startswith("python -c") and "no-policies.yaml" in c]
+    assert len(writers) == 1, f"expected one command writing no-policies.yaml: {writers}"
+    result = _run(writers[0], tmp_path)
+    assert result.returncode == 0, result.stderr
+
+    from onedoor.guardrail import policy_loader
+    from onedoor.store.db import Database
+
+    db = Database(str(tmp_path / "check.db"))
+    db.init()
+    conn = db.connect()
+    try:
+        assert policy_loader.load_file(conn, tmp_path / "no-policies.yaml") == 0
+    finally:
+        conn.close()
+
+
+WALKER_PASSWORD = b"walkthrough-admin-password"
+
+
+def _served_by_ux_entry(argv: list[str], monkeypatch: pytest.MonkeyPatch, request: Any) -> Any:
+    """The app `onedoor ui`'s console process builds and would serve, every gate
+    installed in its own order. Its `main` runs in a thread and waits inside a stand-in
+    for `uvicorn.run` until the test ends, so the stores it closes on the way out are
+    still open while the test drives the app."""
+    import threading
+
+    import uvicorn
+
+    from onedoor.ui import _ux_entry
+
+    caught: dict[str, Any] = {}
+    ready = threading.Event()
+    release = threading.Event()
+
+    def hold(app: Any, **_kw: Any) -> None:
+        caught["app"] = app
+        ready.set()
+        release.wait()
+
+    monkeypatch.setattr(uvicorn, "run", hold)
+    thread = threading.Thread(target=_ux_entry.main, args=(argv,), daemon=True)
+    thread.start()
+
+    def finish() -> None:
+        release.set()
+        thread.join(20)
+
+    request.addfinalizer(finish)
+    assert ready.wait(20), "onedoor ui's console did not reach uvicorn.run within 20 s"
+    return caught["app"]
+
+
+def test_the_terminal_lines_get_through_onedoor_uis_gates_as_written(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, request
+) -> None:
+    """The API line, and the operator script's read line, sent as curl sends them
+    (Host from the URL, no Origin of its own, only what the line names) to the app the
+    console really serves, with an admin signed in through /signin as a browser would.
+
+    The cookie alone is not enough for a POST: the console refuses any state-changing
+    request whose Origin is not its own, which is what the line's Origin header is for.
+    """
+    from fastapi.testclient import TestClient
+
+    from onedoor.accounts import AccountStore
+    from onedoor.studio import server
+    from onedoor.ui.cookies import session_cookie_name
+
+    post_line = next(c for c in _commands() if "/api/v1/drafts" in c)
+    path = re.search(r"'(http://[^']+)'", post_line).group(1).split("127.0.0.1:8787", 1)[1]
+    body = re.search(r"-d '(\{.*\})'", post_line).group(1).encode()
+    cookie, origin = _cookie_and_origin(post_line)
+
+    script = (ROOT / "docs" / "DOGFOODING_SCRIPT.md").read_text(encoding="utf-8")
+    get_line = re.search(
+        r'^curl -s localhost:8787(/api/v1/drafts) -b "([^"=]+)=\$ONEDOOR_SESSION"$',
+        script,
+        re.M,
+    )
+    assert get_line is not None, "the operator script's read line is not in the expected form"
+    get_path, get_cookie = get_line.group(1), get_line.group(2)
+
+    db, studio_db = tmp_path / "onedoor.db", tmp_path / "studio.db"
+    app = _served_by_ux_entry(
+        ["--port", "8787", "--db", str(db), "--studio-db", str(studio_db)], monkeypatch, request
+    )
+    state = server.open_state(str(db), str(studio_db))
+    try:
+        AccountStore(state.studio).create("walker", WALKER_PASSWORD, role="admin", actor="test")
+    finally:
+        state.close()
+
+    browser = TestClient(app, base_url=CONSOLE_ORIGIN)
+    page = browser.get("/signin")
+    assert page.status_code == 200
+    token = re.search(r"name='csrf_token' value='([^']+)'", page.text).group(1)
+    signed_in = browser.post(
+        "/signin",
+        data={"username": "walker", "password": WALKER_PASSWORD.decode(), "csrf_token": token},
+        headers={"Origin": CONSOLE_ORIGIN},
+        follow_redirects=False,
+    )
+    assert signed_in.status_code == 303
+    session = browser.cookies.get(session_cookie_name(8787))
+    assert session, "signing in set no session cookie"
+
+    def as_curl(cookie_name: str | None, origin_header: str | None):
+        headers = {"Content-Type": "application/json"}
+        if cookie_name is not None:
+            headers["Cookie"] = f"{cookie_name}={session}"
+        if origin_header is not None:
+            headers["Origin"] = origin_header
+        return TestClient(app, base_url=CONSOLE_ORIGIN).post(
+            path, content=body, headers=headers, follow_redirects=False
+        )
+
+    accepted = as_curl(cookie, origin)
+    assert accepted.status_code == 201, accepted.text
+
+    no_origin = as_curl(cookie, None)
+    assert no_origin.status_code == 400
+    assert "Origin" in no_origin.json()["detail"]
+
+    assert as_curl(None, origin).status_code == 401
+    assert as_curl(session_cookie_name(8788), origin).status_code == 401
+
+    reader = TestClient(app, base_url="http://localhost:8787")
+    read = reader.get(
+        get_path, headers={"Cookie": f"{get_cookie}={session}"}, follow_redirects=False
+    )
+    assert read.status_code == 200
+    anonymous = reader.get(get_path, follow_redirects=False)
+    assert anonymous.status_code == 303
+    assert anonymous.headers["location"] == "/signin"

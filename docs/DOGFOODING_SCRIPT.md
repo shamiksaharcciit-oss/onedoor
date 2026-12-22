@@ -124,7 +124,7 @@ if ($locked) {
   Write-Host "removed any leftover pass.db / pass-studio.db / pass-policies.yaml"
   Copy-Item onedoor\templates\payments\policies.yaml pass-policies.yaml
   python -c "from onedoor.store.db import Database; from onedoor.guardrail import policy_loader as pl; db = Database('pass.db'); db.init(); conn = db.connect(); n = pl.load_file(conn, 'pass-policies.yaml'); v = pl.record_snapshot(conn); print(f'{n} policies loaded'); print(f'version digest: {v}')"
-  python -m onedoor.studio --db pass.db --studio-db pass-studio.db
+  onedoor ui --db pass.db --studio-db pass-studio.db --policies pass-policies.yaml
 }
 ```
 
@@ -135,7 +135,7 @@ rm -f pass.db pass.db-wal pass.db-shm pass-studio.db pass-studio.db-wal pass-stu
 echo "removed any leftover pass.db / pass-studio.db / pass-policies.yaml"
 cp onedoor/templates/payments/policies.yaml pass-policies.yaml
 python -c "from onedoor.store.db import Database; from onedoor.guardrail import policy_loader as pl; db = Database('pass.db'); db.init(); conn = db.connect(); n = pl.load_file(conn, 'pass-policies.yaml'); v = pl.record_snapshot(conn); print(f'{n} policies loaded'); print(f'version digest: {v}')"
-python -m onedoor.studio --db pass.db --studio-db pass-studio.db
+onedoor ui --db pass.db --studio-db pass-studio.db --policies pass-policies.yaml
 ```
 
 **On POSIX, this stop does not apply**: `rm` can unlink a file another process still has
@@ -150,11 +150,16 @@ pass-policies.yaml" **every time**, whether or not anything was actually there t
 remove — that line is not a report of what it found, it is a statement of what the
 pass now guarantees: whatever seeds next did not inherit anything. The next two lines
 print `6 policies loaded` and a `version digest: ` line carrying a 64-character hex
-value, computed from what THIS run just loaded. The last command starts the server and
+value, computed from what THIS run just loaded. The last command starts `onedoor ui` and
 does not return — leave it running in this terminal and open `http://127.0.0.1:8787`.
+`pass-studio.db` was just removed, so there is no account yet: this terminal prints a
+setup code, and the page sends you to the setup screen. Enter the code, create the admin
+account, and sign in with it.
 **Ask:** policies enter a store only through this loader or the decision service's own
 startup, never through the Studio — the Studio reads and ratifies and never loads. That
-is why the seed step exists and why it runs before the server does anything. And: is
+is why the seed step exists and why it runs before the server does anything. `onedoor ui`
+starts that decision service, and `--policies` hands it `pass-policies.yaml`, the file
+the seed just loaded, so its startup adds nothing the seed did not. And: is
 this genuinely the first thing that has touched `pass.db` today? If a prior attempt at
 this pass is still running in another terminal, this removal will fight it for the
 file — close that terminal first.
@@ -345,6 +350,15 @@ together are invisible to a per-rule check."
 
 In the second terminal — open since section A0.
 
+These lines act as you, so they carry your sign-in. In the browser's developer tools,
+copy the value of the `onedoor_session_8787` cookie into an environment variable named
+`ONEDOOR_SESSION` (PowerShell: `$env:ONEDOOR_SESSION = '<value>'`; POSIX:
+`export ONEDOOR_SESSION='<value>'`). The session is local to this machine and
+short-lived. Unset the variable when you are done (`Remove-Item Env:ONEDOOR_SESSION`;
+`unset ONEDOOR_SESSION`). The one line here that changes something, C3c, also sends
+`Origin: http://127.0.0.1:8787`: the Origin header names the console you started; a
+browser sends it by itself.
+
 **C3a [GATE — if blocked, note the finding and continue] — read the draft you made in
 the browser.**
 **Do:**
@@ -352,13 +366,13 @@ the browser.**
 Windows (PowerShell):
 
 ```
-curl.exe -s localhost:8787/api/v1/drafts
+curl.exe -s localhost:8787/api/v1/drafts -b "onedoor_session_8787=$env:ONEDOOR_SESSION"
 ```
 
 macOS/Linux (POSIX shell):
 
 ```
-curl -s localhost:8787/api/v1/drafts
+curl -s localhost:8787/api/v1/drafts -b "onedoor_session_8787=$ONEDOOR_SESSION"
 ```
 
 Find `the pass draft`; note its `draft_id`. (`curl` in PowerShell 5.1 is an alias for
@@ -374,13 +388,13 @@ thinks.**
 Windows (PowerShell):
 
 ```
-curl.exe -s localhost:8787/api/v1/drafts/<id>/validation
+curl.exe -s localhost:8787/api/v1/drafts/<id>/validation -b "onedoor_session_8787=$env:ONEDOOR_SESSION"
 ```
 
 macOS/Linux (POSIX shell):
 
 ```
-curl -s localhost:8787/api/v1/drafts/<id>/validation
+curl -s localhost:8787/api/v1/drafts/<id>/validation -b "onedoor_session_8787=$ONEDOOR_SESSION"
 ```
 
 **Expect:** two separate keys — `refusals` and `forecasts` — never one merged list.
@@ -393,13 +407,13 @@ nothing was approved.**
 Windows (PowerShell):
 
 ```
-curl.exe -s -X POST localhost:8787/api/v1/drafts/<id>/submit
+curl.exe -s -X POST localhost:8787/api/v1/drafts/<id>/submit -b "onedoor_session_8787=$env:ONEDOOR_SESSION" -H "Origin: http://127.0.0.1:8787"
 ```
 
 macOS/Linux (POSIX shell):
 
 ```
-curl -s -X POST localhost:8787/api/v1/drafts/<id>/submit
+curl -s -X POST localhost:8787/api/v1/drafts/<id>/submit -b "onedoor_session_8787=$ONEDOOR_SESSION" -H "Origin: http://127.0.0.1:8787"
 ```
 
 **Expect:** `"state": "submitted"`, a `ceremony_url`, and: "A human has been asked to
@@ -414,13 +428,13 @@ not approving.*
 Windows (PowerShell):
 
 ```
-curl.exe -s localhost:8787/api/v1/openapi.json
+curl.exe -s localhost:8787/api/v1/openapi.json -b "onedoor_session_8787=$env:ONEDOOR_SESSION"
 ```
 
 macOS/Linux (POSIX shell):
 
 ```
-curl -s localhost:8787/api/v1/openapi.json
+curl -s localhost:8787/api/v1/openapi.json -b "onedoor_session_8787=$ONEDOOR_SESSION"
 ```
 
 Find the description.
@@ -481,10 +495,10 @@ Nothing that already happened under the old rules is changed by either."
 direction that looks like caution.
 
 **E3 [GATE — if blocked, skip G, note it not reached, and continue at F or H] — ratify.**
-**Do:** confirm, with a session note.
+**Do:** confirm. Nothing further is asked of you.
 **Expect:** a receipt with a digest, and **Policies** now shows your rules.
-**Ask:** does the receipt name who ratified? It names what you *typed* — it is declared,
-not authenticated, and the product says so rather than pretending.
+**Ask:** does the receipt name who ratified? It names the account you signed in as —
+authenticated, not typed.
 
 **E4 [SEE — if blocked, note the finding and continue] — the diff you were shown.**
 **Ask:** did the "would become" side match what is now in force?
@@ -570,11 +584,12 @@ pasted content, which would test your transcription rather than the verifier:
 
 ## H · Live state — 2 minutes
 
-**H1 [GATE — if blocked, note the finding and continue] — the kill switch you cannot
-throw here.**
-**Do:** open **Live state**.
-**Expect:** the switch's state shown, **no button**, and a stated reason why this process
-does not offer one.
+**H1 [GATE — if blocked, note the finding and continue] — the kill switch: engage
+only, and only for an admin.**
+**Do:** open **Live state**. Do not press anything.
+**Expect:** the switch's state shown and, because you are signed in as the admin, an
+**Engage** control that asks for your password. **No release control**, with the reason:
+release stays with the service.
 **Ask:** does anything look clickable that is not? A control that renders as operable and
 is not would be a finding.
 
@@ -660,4 +675,4 @@ Anything that does not match **Expect**. Also, and worth as much:
 Write it in your own words. Do not translate it into our vocabulary — the translation is
 our job, and something is usually lost in it.
 
-Integrity: sha256(body) = c3ba1348f8734ba87a12489b0ac944ecc0e1f4c030b8d8de1cbdc3974bca097e
+Integrity: sha256(body) = 7f3a7a6c31dc9be7741a65352328d5cf314102852db774c3707c7e2b74a35336

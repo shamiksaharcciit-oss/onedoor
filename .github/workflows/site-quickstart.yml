@@ -217,7 +217,7 @@ jobs:
         run: |
           source .venv/bin/activate
           export ONEDOOR_DB=onedoor.db
-          nohup python3 -m onedoor.studio --db onedoor.db --studio-db studio.db > studio_start.log 2>&1 &
+          nohup onedoor ui --no-browser --db onedoor.db --studio-db studio.db --policies policies.yaml > studio_start.log 2>&1 &
           echo $! > studio_pid.txt
           python3 scripts/wait_for_http.py --url http://127.0.0.1:8787/ --timeout 60 --log studio_start.log
           code=$(curl -s -o /dev/null -w '%{http_code}' localhost:8787/)
@@ -369,7 +369,7 @@ jobs:
         run: |
           .\.venv\Scripts\Activate.ps1
           $env:ONEDOOR_DB="onedoor.db"
-          $p = Start-Process -FilePath ".\.venv\Scripts\python.exe" -ArgumentList "-m onedoor.studio --db onedoor.db --studio-db studio.db" -RedirectStandardOutput "studio_stdout.log" -RedirectStandardError "studio_start.log" -PassThru -WindowStyle Hidden
+          $p = Start-Process -FilePath ".\.venv\Scripts\onedoor.exe" -ArgumentList "ui --no-browser --db onedoor.db --studio-db studio.db --policies policies.yaml" -RedirectStandardOutput "studio_stdout.log" -RedirectStandardError "studio_start.log" -PassThru -WindowStyle Hidden
           $p.Id | Out-File -FilePath studio_pid.txt -Encoding ascii
           python scripts\wait_for_http.py --url http://127.0.0.1:8787/ --timeout 60 --log studio_start.log
           $code = & curl.exe -s -o NUL -w "%{http_code}" http://127.0.0.1:8787/

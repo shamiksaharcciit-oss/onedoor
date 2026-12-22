@@ -145,6 +145,21 @@ def test_every_api_path_the_script_names_is_served() -> None:
             f"the script tells an operator to call {path}, which the app does not serve"
         )
 
+    # onedoor ui's role gate reads one cookie, and its Origin check refuses a POST that
+    # does not state the console's own origin; a GET needs no Origin and states none.
+    from onedoor.ui.cookies import session_cookie_name
+
+    lines = [ln.strip() for ln in _text().splitlines() if re.match(r"curl(\.exe)? -s", ln)]
+    api_lines = [ln for ln in lines if "localhost:8787/api/v1" in ln]
+    assert api_lines, "precondition: the script gives the API's curl lines"
+    for line in api_lines:
+        variable = "$env:ONEDOOR_SESSION" if line.startswith("curl.exe") else "$ONEDOOR_SESSION"
+        assert f'-b "{session_cookie_name(8787)}={variable}"' in line, line
+        if "-X POST" in line:
+            assert line.endswith(' -H "Origin: http://127.0.0.1:8787"'), line
+        else:
+            assert "Origin" not in line, line
+
 
 def test_the_shell_commands_the_script_gives_are_the_real_ones() -> None:
     """Each is already run or checked by the walkthrough's own suite; here they are only
@@ -155,7 +170,10 @@ def test_the_shell_commands_the_script_gives_are_the_real_ones() -> None:
         for line in block.splitlines()
         if line.strip()
     ]
-    assert "python -m onedoor.studio --db pass.db --studio-db pass-studio.db" in commands
+    assert (
+        "onedoor ui --db pass.db --studio-db pass-studio.db --policies pass-policies.yaml"
+        in commands
+    )
     assert "python -m onedoor.studio.walkthrough --db pass.db" in commands
     assert "python -m onedoor.studio.verify receipt.json snapshot.json" in commands
 

@@ -10,7 +10,7 @@ receipt you verify yourself using a command that does not trust the Studio.
 >
 > **`[run]`** — executed to completion exactly as written, exit code asserted.
 > **`[checked]`** — not executed, with the reason, and with whatever the command *claims*
-> checked instead. Seven of the ten are `[checked]`; none is unexamined.
+> checked instead. Seven of the eleven are `[checked]`; none is unexamined.
 >
 > The distinction is the point. Saying "every command is tested" when three of them are
 > validated rather than run would spend trust this walkthrough has not earned.
@@ -42,12 +42,13 @@ would be testing pip, and would need the network CI does not give it. Checked in
 imports.
 
 On Windows the second path is `.venv\Scripts\pip`. The rest of this walkthrough uses
-`python` to mean *that* interpreter.
+`python` to mean *that* interpreter, and `onedoor` to mean the command that install put
+beside it (`.venv/bin/onedoor`; on Windows `.venv\Scripts\onedoor`).
 
 ## 2. Check the Studio is there
 
 ```shell
-python -m onedoor.studio --help
+onedoor ui --help
 ```
 
 **`[run]`.** You should see `--db`, `--studio-db`, `--host` and `--port`. **`--host` accepts loopback
@@ -56,22 +57,36 @@ is the drift it exists to catch.
 
 ## 3. Start it
 
+`onedoor ui` starts two processes: the decision service, and the console the Studio's
+screens live in. The service loads a policy file into the store when it starts. This
+walkthrough starts from nothing, so first write a policy file that puts nothing in force:
+
 ```shell
-python -m onedoor.studio --db onedoor.db --studio-db studio.db --port 8787
+python -c "open('no-policies.yaml', 'w').write('policies: []\n')"
+```
+
+**`[run]`** — the file it writes is loaded by a test and puts zero policies in force.
+
+```shell
+onedoor ui --db onedoor.db --studio-db studio.db --policies no-policies.yaml --port 8787
 ```
 
 **`[checked]`** — it serves until you stop it, so a test cannot run it to completion.
 Checked instead: this exact argument list goes through the real parser, and an unknown
-flag is refused rather than ignored. That the server serves is covered separately, over a
-real socket.
+flag is refused rather than ignored. That the console serves is covered separately, over
+real sockets.
 
 Then open **http://127.0.0.1:8787**.
 
-**Name `--db` explicitly, exactly as above.** The decision service defaults to
-`onedoor-service.db` and the Studio's `--db` defaults to `onedoor.db`; accept both
-defaults and they point at *different stores*, so the Studio comes up, works, and shows
-you an empty world. If the store it opened has never held a policy, the Studio says so on
-its face, which is the fix for exactly this trap.
+**The first time, there is no account yet.** The terminal running `onedoor ui` prints a
+setup code, and the page sends you to the setup screen: enter the code and create the
+admin account, then sign in with it. Every screen below is behind that sign-in.
+
+**Name `--policies` and `--db` explicitly, exactly as above.** Without `--policies` the
+service looks for `config/policies.yaml` and loads it if it is there, so a store you meant
+to start empty does not; if it is not there, the service stops and `onedoor ui` with it.
+`onedoor ui` hands the same `--db` to the service and to the console, so the two read one
+store. If that store has never held a policy, the console says so on its face.
 
 ## 4. Walk the screens
 
@@ -82,20 +97,28 @@ In this order. Each is a tab.
 | 1 | **Drafts** (`/`, which redirects to `/drafts`) | The empty state offers a form *and* a `curl` line — an affordance discoverable only by the lost is no affordance. On a fresh store you should also see the empty-store warning naming both database defaults. |
 | 2 | **Policies** | Empty at first, and it says *nothing is permitted* rather than showing a blank. Read the sentence about absence being denial; it is the most load-bearing fact about the engine. |
 | 3 | **History** | No decisions yet. Note that filtering by API key is **not offered**, and the page says why: the ledger does not record one. |
-| 4 | **Live state** | The kill switch is shown and **cannot be thrown from here**, with the reason. Read what it says the switch does *not* stop. |
+| 4 | **Live state** | The kill switch is shown. Signed in as the admin, you are offered **Engage**, behind your password, and **never release** — release stays with the service. Do not press it now. Read what it says the switch does *not* stop. |
 | 5 | **Verify** | No receipts yet. You will come back. |
 
 ## 5. Make a draft and put a rule in it
 
-From the Drafts screen, type a title and press the button. Or, from a terminal:
+From the Drafts screen, type a title and press the button. Or, from a terminal.
+
+A terminal line acts as you, so it carries your sign-in. In the browser's developer
+tools, copy the value of the `onedoor_session_8787` cookie into an environment variable
+named `ONEDOOR_SESSION`. The session is local to this machine and short-lived. Unset the
+variable when you are done. Each line that changes something also sends
+`Origin: http://127.0.0.1:8787`: the Origin header names the console you started; a
+browser sends it by itself.
 
 ```shell
-curl -X POST 'http://127.0.0.1:8787/drafts' --data-urlencode 'title=first policy set'
+curl -X POST 'http://127.0.0.1:8787/drafts' -b "onedoor_session_8787=$ONEDOOR_SESSION" -H "Origin: http://127.0.0.1:8787" --data-urlencode 'title=first policy set'
 ```
 
 **`[checked]`** — CI need not have `curl`. Checked instead: the path this line posts to
 is one the app actually routes for POST, and the field name is the one the form uses. That
-is the class of error that stranded this very line when Drafts moved to `/drafts`.
+is the class of error that stranded this very line when Drafts moved to `/drafts`. The
+cookie's name and the Origin are the ones `onedoor ui` reads.
 
 Open the draft, then open a rule in the **editor**. Change a cap. Save from the guided
 pane, then look at the raw pane — **it shows the same value**, because both are rendered
@@ -109,7 +132,8 @@ Note the ND-054 note at the decimal fields. It describes what the engine does **
 From the draft, choose **Review and ratify**. The ceremony page is a page before it is an
 action: it shows what will be in force, what changes, and what ratifying does not undo.
 Read that last sentence — it does not say the change cannot be undone, because that would
-be false. Give a session note and confirm.
+be false. Confirm: nothing further is asked of you, and the receipt names the account you
+signed in as.
 
 You now have a receipt.
 
@@ -159,12 +183,12 @@ which changes nothing until you ratify it.
 On **Drafts**, use *From a file*. Or, from a terminal:
 
 ```shell
-curl -X POST 'http://127.0.0.1:8787/drafts/upload' -F 'policy_file=@policies.yaml'
+curl -X POST 'http://127.0.0.1:8787/drafts/upload' -b "onedoor_session_8787=$ONEDOOR_SESSION" -H "Origin: http://127.0.0.1:8787" -F 'policy_file=@policies.yaml'
 ```
 
 **`[checked]`** — CI need not have `curl`. Checked instead: the route this line posts to
-is in the app's POST table, and the field name it sends is the one the upload form
-declares.
+is in the app's POST table, the field name it sends is the one the upload form
+declares, and the cookie's name and the Origin are the ones `onedoor ui` reads.
 
 Try it with a file you know is wrong — a Tier 2 rule with no `compensating_command`, say.
 **You still get a draft**, and the draft shows what the loader would refuse, at which
@@ -184,11 +208,13 @@ a bug worth writing down.
 ### Use the API
 
 ```shell
-curl -X POST 'http://127.0.0.1:8787/api/v1/drafts' -H 'Content-Type: application/json' -d '{"title":"from the api","rules":[{"action_type":"reports.read","tier":3}]}'
+curl -X POST 'http://127.0.0.1:8787/api/v1/drafts' -b "onedoor_session_8787=$ONEDOOR_SESSION" -H "Origin: http://127.0.0.1:8787" -H 'Content-Type: application/json' -d '{"title":"from the api","rules":[{"action_type":"reports.read","tier":3}]}'
 ```
 
 **`[checked]`** — same reason as above. Checked instead: the route exists in the app's
-POST table, and the keys this body sends are the ones the route reads.
+POST table, and the keys this body sends are the ones the route reads. This line is also
+sent, as written, to the app `onedoor ui` serves, with an admin signed in: it creates the
+draft, and the same request without the Origin, or without the cookie, is refused.
 
 Then `GET /api/v1/drafts/<id>/validation` for both lists as data, and
 `POST /api/v1/drafts/<id>/submit` to mark it as awaiting a human. **Submit approves
@@ -200,7 +226,7 @@ The schema is at `/api/v1/openapi.json`.
 ## 10. Propose a draft from a description (only if you configured a model)
 
 This is off unless you turn it on, and when it is off there is no **Propose** tab at all.
-To turn it on, before starting the Studio:
+To turn it on, before starting `onedoor ui`:
 
 ```shell
 export ONEDOOR_PROPOSER_ENDPOINT='https://your-endpoint/v1/chat/completions' ONEDOOR_PROPOSER_MODEL='the-model-you-chose'
