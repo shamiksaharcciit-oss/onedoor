@@ -236,15 +236,18 @@ curl -s -X POST localhost:8099/v1/killswitch -H "Authorization: Bearer root" -H 
 
 With the switch engaged, the decide call reads `"decision":"denied","reason":"kill_switch"`.
 
-**The Studio, reading the same decisions back:**
+**The Studio, reading the same decisions back.** First stop the service
+you started above: press Ctrl+C in its terminal (the same key in bash and
+in PowerShell). `onedoor ui` starts its own service on that port, 8099,
+over the same database. Then, in that terminal:
 
 ```bash
 pip install "onedoor[studio]"
-python -m onedoor.studio --db onedoor.db --studio-db studio.db
+onedoor ui --db onedoor.db --studio-db studio.db --policies policies.yaml
 ```
 
 Open `http://127.0.0.1:8787`. `--db` must name the same file the service
-used above.
+used above, and `--policies` the same `policies.yaml`.
 
 ![the live state, with caps](docs/img/studio-live-state.png)
 ![the history](docs/img/studio-history.png)
