@@ -43,6 +43,14 @@ per row: a row with an agent identity is sealed `/9`; a row without one is seale
 byte for byte as in 0.15, so its `row_hash`, its `decision_digest` and every
 `decision_ref` already issued for it are unchanged (`docs/row-preimage.md` §7).
 
+### Removed
+
+`python -m onedoor.studio`, deprecated in 0.15, is retired: it served the Studio without
+sign-in. It now opens nothing, prints the command to use instead, and exits 2. Run the
+Studio behind sign-in with `onedoor ui --db onedoor.db --studio-db studio.db --policies
+policies.yaml`. `onedoor.studio.server.serve()`, which only that launcher called, is
+removed with it.
+
 ### Fixed
 
 A `Proxy` can now close what it opened. `Proxy.close()` ends its downstream MCP server and

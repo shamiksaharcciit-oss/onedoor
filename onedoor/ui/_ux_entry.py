@@ -5,9 +5,9 @@ new `/setup`/`/signin`/`/signout` routes added onto the same app -- the
 ratification migration, the key store, and the engage-only kill-switch
 control (slices 5-8) all layer onto this same entry point too, not a new
 one. Never invoked directly by an
-operator -- `python -m onedoor.studio` is still the documented,
-unaffected standalone path (deprecated in 0.14, removed in 0.15, per the
-design note).
+operator -- `onedoor ui` is the documented way to run the Studio;
+`python -m onedoor.studio`, the session-less standalone path, was
+retired in 0.16.
 
 Opens the enforcer db with `migrate=False`: the supervisor
 (`onedoor/ui/launcher.py`) migrates it exactly once, before spawning either

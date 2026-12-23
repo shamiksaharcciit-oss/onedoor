@@ -37,10 +37,11 @@ Migrating here first, before either child exists, removes the race by
 construction rather than by timing: the service's own later `Database(...)
 .init()` call finds everything already applied and does nothing, and the
 UX never calls `.init()` on the enforcer db at all (see
-`onedoor/ui/_ux_entry.py`). The same race still exists for two independently
-started standalone launchers (`uvicorn onedoor.service.app:create_app` and
-`python -m onedoor.studio` against the same fresh file at once) -- out of
-scope here, carried as a backlog item.
+`onedoor/ui/_ux_entry.py`). This ordering does not cover a process started
+independently against the same fresh file at once (a standalone
+`uvicorn onedoor.service.app:create_app`; `python -m onedoor.studio`, the
+other standalone launcher, was retired in 0.16) -- out of scope here,
+carried as a backlog item.
 """
 
 from __future__ import annotations

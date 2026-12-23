@@ -108,7 +108,9 @@ def test_there_is_no_flag_that_turns_the_refusal_off() -> None:
     import inspect
     import textwrap
 
-    tree = ast.parse(textwrap.dedent(inspect.getsource(server.serve)))
+    from onedoor.ui import _ux_entry
+
+    tree = ast.parse(textwrap.dedent(inspect.getsource(_ux_entry.main)))
     func = tree.body[0]
     assert isinstance(func, ast.FunctionDef)
 

@@ -17,8 +17,8 @@ converts possession-of-the-box into possession-of-the-network, and nothing about
 running process would look different.
 
 So the boundary is a hard requirement of the surface, refused at bind time
-with a stated reason, never a default the process degrades past. `serve` raises before
-a socket exists; there is no flag that turns it off, because a flag that turns it off is
+with a stated reason, never a default the process degrades past. `require_loopback`
+raises before a socket exists, in `onedoor ui`'s launcher and in its UX process; there is no flag that turns it off, because a flag that turns it off is
 the config drift.
 """
 
@@ -178,9 +178,9 @@ def open_state(
 ) -> StudioState:
     """Open the enforcer and Studio connections.
 
-    `migrate` defaults to `True` for every documented standalone caller
-    (`python -m onedoor.studio` included) -- Studio run alone is still
-    responsible for bringing up its own enforcer db. `onedoor ui` is the one
+    `migrate` defaults to `True` for a caller that opens the stores on its
+    own (the tests among them) -- such a caller is still responsible for
+    bringing up its own enforcer db. `onedoor ui` is the one
     caller that passes `migrate=False`: its supervisor migrates the enforcer
     db exactly once, before spawning either child, so the UX never writes to
     it outside of ratification (see `onedoor/ui/launcher.py`). Passing
@@ -1156,8 +1156,8 @@ def create_app(state: StudioState) -> Any:
         refuses entirely before any handler runs -- THIS handler has to
         know whether the session reading it may also act, not just that a
         session exists. `request.state.onedoor_session` is set by
-        `onedoor.ui.role_gate` (never present at all under the deprecated,
-        session-less `python -m onedoor.studio` launcher, so this reads
+        `onedoor.ui.role_gate` (never present at all in an app built by
+        `create_app` without `onedoor ui`'s wrapper, as tests build it, so this reads
         `None` there and the page stays exactly as read-only as it always
         was). Compared as a plain string, never `onedoor.ui.roles.Role`:
         this module is the base layer `onedoor.ui` is built on top of, and
@@ -1658,24 +1658,3 @@ def create_app(state: StudioState) -> Any:
     # found over the limit), so a client never loses it to a reset (onedoor.asgi_body).
     install_drain_unread_body(app)
     return app
-
-
-def serve(
-    db_path: str,
-    studio_path: str = DEFAULT_STUDIO_DB,
-    *,
-    host: str = DEFAULT_HOST,
-    port: int = DEFAULT_PORT,
-    db_defaulted: bool = True,
-) -> None:  # pragma: no cover - exercised by `require_loopback` and the app tests
-    """Run the Studio. Refuses a non-loopback host **before** a socket exists."""
-    require_loopback(host)
-    try:
-        import uvicorn
-    except ImportError as exc:
-        raise RuntimeError("the Studio server needs uvicorn: install `onedoor[studio]`") from exc
-    state = open_state(db_path, studio_path, db_defaulted=db_defaulted)
-    try:
-        uvicorn.run(create_app(state), host=host, port=port, log_level="warning")
-    finally:
-        state.close()

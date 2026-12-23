@@ -483,8 +483,8 @@ def live_body(
 
     `can_engage` is true only for a signed-in admin session under
     `onedoor ui` (design note 014, section 4 / slice 8) -- every other
-    caller (a viewer or operator session, or the deprecated session-less
-    `python -m onedoor.studio` launcher) sees the same read-only panel this
+    caller (a viewer or operator session, or an app built without
+    `onedoor ui`'s sign-in, as tests build it) sees the same read-only panel this
     screen has always shown, engage included. Release is never offered
     here, for anyone, on purpose: it stays direct access to the service's
     own admin endpoint.

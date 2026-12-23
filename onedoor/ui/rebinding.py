@@ -30,10 +30,11 @@ still a forged header) -- only an ABSENT one is let through, because
 absence is the normal, honest shape of the very callers this API is for.
 
 This wraps an app rather than living inside `onedoor.service.app.create_app`
-or `onedoor.studio.server.create_app` directly: those two remain usable
-standalone (`uvicorn onedoor.service.app:create_app --factory`,
-`python -m onedoor.studio`) exactly as documented today, unaffected by
-anything `onedoor ui` adds for its own combined listeners.
+or `onedoor.studio.server.create_app` directly: the service stays usable
+standalone (`uvicorn onedoor.service.app:create_app --factory`) exactly as
+documented, and neither app is changed by anything `onedoor ui` adds for
+its own combined listeners. (`python -m onedoor.studio`, the Studio's
+standalone launcher, was retired in 0.16.)
 """
 
 from __future__ import annotations
