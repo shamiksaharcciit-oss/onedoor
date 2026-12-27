@@ -181,7 +181,7 @@ def test_an_unknown_flip_direction_is_not_paraphrased() -> None:
 def test_the_ceremony_shows_the_digest_the_diff_and_the_irreversibility(state) -> None:
     """The three true things, and the confirm."""
     view = _view(state, _draft_with_a_new_rule(state))
-    html = screens.ceremony_body(view)
+    html = screens.ceremony_body(view, authenticated_user="alice")
     assert view.view.panels.preview.to_version in html
     assert "would become" in html
     assert drafts.IRREVERSIBLE in html
@@ -208,12 +208,15 @@ def test_the_ceremony_adds_no_drama_the_engine_does_not_do(state) -> None:
         assert theatre not in html.lower(), f"the ceremony dramatizes: {theatre!r}"
 
 
-def test_the_session_note_is_described_as_what_it_is(state) -> None:
-    """It is what the store knows, not an authenticated identity — and saying so is the
-    same discipline as `ratified_by_session`'s own naming."""
+def test_the_ceremony_offers_no_ratify_without_a_signed_in_session(state) -> None:
+    """onedoor 0.16: a session note no longer ratifies, so without a signed-in session the
+    page offers no form to send one, and says how to sign in."""
     html = screens.ceremony_body(_view(state, _draft_with_a_new_rule(state)))
-    assert "not an authenticated identity" in html
-    assert "ratified_by_session" in html
+    assert "Ratifying needs a signed-in session" in html
+    assert "onedoor ui" in html
+    assert 'type="submit"' not in html
+    assert 'name="session"' not in html
+    assert "<form" not in html
 
 
 def test_a_stale_draft_shows_no_numbers_and_offers_a_repin(state) -> None:

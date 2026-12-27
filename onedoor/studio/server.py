@@ -787,29 +787,25 @@ def create_app(state: StudioState) -> Any:
         """
         onedoor_session = getattr(request.state, "onedoor_session", None)
         authenticated_user = getattr(onedoor_session, "username", None)
-        session = None
         if authenticated_user is None:
-            fields = parse_qs((await request.body()).decode("utf-8"))
-            session = (fields.get("session") or [""])[0].strip()
-            if not session:
-                return HTMLResponse(
-                    content=shell.render(
-                        body=(
-                            '<h2>Not ratified</h2><div class="rulebar"></div>'
-                            '<div class="empty">A session note is required: it is what the '
-                            "receipt records about who ratified. Nothing was applied.</div>"
-                        ),
-                        banner=banner_for(state),
-                        tabs=tabs_for(state),
-                        active="drafts",
-                        title="onedoor policy studio \u2014 not ratified",
+            return HTMLResponse(
+                content=shell.render(
+                    body=(
+                        '<h2>Not ratified</h2><div class="rulebar"></div>'
+                        '<div class="empty">ratifying needs a signed-in session: run the '
+                        "Studio with onedoor ui. Nothing was applied.</div>"
                     ),
-                    status_code=400,
-                )
+                    banner=banner_for(state),
+                    tabs=tabs_for(state),
+                    active="drafts",
+                    title="onedoor policy studio \u2014 not ratified",
+                ),
+                status_code=401,
+            )
         with state.lock:
             try:
                 outcome = ratify_draft(
-                    state, draft_id, session=session, ratified_by_user=authenticated_user
+                    state, draft_id, session=None, ratified_by_user=authenticated_user
                 )
             except store.StudioStoreError:
                 return _draft_missing(draft_id)
@@ -1625,18 +1621,17 @@ def create_app(state: StudioState) -> Any:
         """
         onedoor_session = getattr(request.state, "onedoor_session", None)
         authenticated_user = getattr(onedoor_session, "username", None)
-        if authenticated_user is None and not session.strip():
+        if authenticated_user is None:
             raise HTTPException(
-                status_code=422,
-                detail="session is required: it is what the receipt records about who "
-                "ratified, absent an authenticated session.",
+                status_code=401,
+                detail="ratifying needs a signed-in session: run the Studio with onedoor ui",
             )
         with state.lock:
             try:
                 outcome = ratify_draft(
                     state,
                     draft_id,
-                    session=None if authenticated_user else session,
+                    session=None,
                     ratified_by_user=authenticated_user,
                 )
             except store.StudioStoreError as exc:

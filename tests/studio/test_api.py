@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from onedoor.guardrail import policy_loader
 from onedoor.guardrail.models import Bounds, CheckId, Policy, Tier
 from onedoor.studio import api, server, store
+from tests.studio._signed_in import USERNAME, signed_in_client
 
 RULE = {
     "action_type": "payments.transfer",
@@ -44,6 +45,12 @@ def state(tmp_path):
 @pytest.fixture
 def client(state):
     return TestClient(server.create_app(state))
+
+
+@pytest.fixture
+def signed_in(state):
+    """The same app behind sign-in and the role gate, signed in as an admin."""
+    return signed_in_client(server.create_app(state), state)
 
 
 # --- the wall ---------------------------------------------------------------------------
@@ -126,54 +133,74 @@ def test_the_documented_sentence_is_the_ruled_one_and_is_true(client) -> None:
 # --- C1's two teeth: the witness test and the deprecation field --------------------------
 
 
-def test_the_legacy_ratify_route_behaves_exactly_as_it_does_today(client, state) -> None:
-    """The WITNESS. Its retirement must be deliberate, never silent.
+def test_the_legacy_ratify_route_refuses_without_a_signed_in_session(client, state) -> None:
+    """The WITNESS, retired deliberately in onedoor 0.16: a session note no longer ratifies.
 
-    This pins the shape a caller depends on: the path, the query parameter, the sealed
-    receipt's keys, and the recorded approver. When the actor-identity work retires this
-    route, this test fails and someone has to decide — which is the whole point.
+    Without a signed-in session this route answers 401, moves no version pointer and
+    seals no receipt. The receipt shape a caller depends on is pinned signed in, by the
+    test below.
     """
     created = client.post(
         api.API_ROOT + "/drafts", json={"title": "t", "rules": [RULE, REFUND_RULE]}
     )
     draft_id = created.json()["draft_id"]
+    before = policy_loader.current_version(state.enforcer)
+    sealed_before = state.enforcer.execute("SELECT COUNT(*) FROM ratifications").fetchone()[0]
 
     response = client.post(f"/draft/{draft_id}/ratify", params={"session": "desk-1"})
-    assert response.status_code == 200
-    body = response.json()
+    assert response.status_code == 401
+    assert response.json()["detail"] == (
+        "ratifying needs a signed-in session: run the Studio with onedoor ui"
+    )
+    assert policy_loader.current_version(state.enforcer) == before
+    sealed_after = state.enforcer.execute("SELECT COUNT(*) FROM ratifications").fetchone()[0]
+    assert sealed_after == sealed_before
 
-    # The receipt is unchanged: the digest covers exactly what it always covered.
-    assert "ratification_digest" in body
-    assert body["ratified_by_session"] == "desk-1"
-    assert body["to_version"] == policy_loader.current_version(state.enforcer)
 
-
-def test_the_legacy_route_declares_its_own_deprecation(client) -> None:
-    """A caller is told what this is BY THE THING ITSELF, not by docs they never read."""
-    created = client.post(
+def test_the_legacy_ratify_route_keeps_its_receipt_shape_when_signed_in(signed_in, state) -> None:
+    """The shape the witness pinned, signed in: the path, the sealed receipt's keys, and
+    the recorded approver, now the signed-in account rather than a session note."""
+    created = signed_in.post(
         api.API_ROOT + "/drafts", json={"title": "t", "rules": [RULE, REFUND_RULE]}
     )
     draft_id = created.json()["draft_id"]
 
-    body = client.post(f"/draft/{draft_id}/ratify", params={"session": "desk-1"}).json()
+    response = signed_in.post(f"/draft/{draft_id}/ratify")
+    assert response.status_code == 200
+    body = response.json()
+
+    assert "ratification_digest" in body
+    assert body["ratified_by_user"] == USERNAME
+    assert body["ratified_by_session"] is None
+    assert body["to_version"] == policy_loader.current_version(state.enforcer)
+
+
+def test_the_legacy_route_declares_its_own_deprecation(signed_in) -> None:
+    """A caller is told what this is BY THE THING ITSELF, not by docs they never read."""
+    created = signed_in.post(
+        api.API_ROOT + "/drafts", json={"title": "t", "rules": [RULE, REFUND_RULE]}
+    )
+    draft_id = created.json()["draft_id"]
+
+    body = signed_in.post(f"/draft/{draft_id}/ratify").json()
     assert body["deprecation"] == api.LEGACY_DEPRECATION
     assert body["deprecation"]["status"] == "deprecated"
     assert "declared" in body["deprecation"]["why"]
     assert "ceremony" in body["deprecation"]["instead"]
 
 
-def test_the_deprecation_notice_sits_beside_the_receipt_and_not_inside_it(client, state) -> None:
+def test_the_deprecation_notice_sits_beside_the_receipt_and_not_inside_it(signed_in, state) -> None:
     """Beside, never merged: the sealed receipt's digest covers exactly its own fields.
 
     Folding a notice into the receipt would change what the digest is over. Corrections
     annotate evidence; they do not rewrite it — the beside-not-into doctrine, applied to
     a JSON body instead of a palette.
     """
-    created = client.post(
+    created = signed_in.post(
         api.API_ROOT + "/drafts", json={"title": "t", "rules": [RULE, REFUND_RULE]}
     )
     draft_id = created.json()["draft_id"]
-    body = client.post(f"/draft/{draft_id}/ratify", params={"session": "d"}).json()
+    body = signed_in.post(f"/draft/{draft_id}/ratify").json()
 
     receipt = {k: v for k, v in body.items() if k != "deprecation"}
     assert "deprecation" not in receipt

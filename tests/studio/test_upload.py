@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from onedoor.guardrail import policy_loader
 from onedoor.guardrail.models import Bounds, Caps, EffectPolicy, Policy, Tier
 from onedoor.studio import descriptions, forecast, screens, server, shell, staging, store
+from tests.studio._signed_in import signed_in_client
 
 GOOD_FILE = """
 policies:
@@ -50,6 +51,12 @@ def state(tmp_path):
 @pytest.fixture
 def client(state):
     return TestClient(server.create_app(state))
+
+
+@pytest.fixture
+def signed_in(state):
+    """The same app behind sign-in and the role gate, signed in as an admin."""
+    return signed_in_client(server.create_app(state), state)
 
 
 def _upload(client, body: bytes, name: str = "policies.yaml"):
@@ -168,16 +175,16 @@ def test_the_ceremony_page_defers_too_and_offers_no_ratify_button(client) -> Non
 
 
 def test_submitting_ratification_for_a_refused_draft_answers_rather_than_500s(
-    client,
+    signed_in,
 ) -> None:
     """Self-found while completing the same boundary fix, not one of the four
     enumerated findings: nothing stops a stale link, a replayed form, or a direct POST
     from reaching the ratify route even with no button pointing at it, and it must
     answer rather than crash — the same class of defect, one page further."""
-    response = _upload(client, REFUSED_FILE.encode("utf-8"))
+    response = _upload(signed_in, REFUSED_FILE.encode("utf-8"))
     draft_id = response.headers["location"].split("/drafts/")[1].split("?")[0]
 
-    submitted = client.post(f"/drafts/{draft_id}/ratify", data={"session": "x"})
+    submitted = signed_in.post(f"/drafts/{draft_id}/ratify")
     assert submitted.status_code != 500
     assert "compensating_command" in submitted.text
     assert "Nothing was applied" in submitted.text

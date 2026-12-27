@@ -43,6 +43,12 @@ per row: a row with an agent identity is sealed `/9`; a row without one is seale
 byte for byte as in 0.15, so its `row_hash`, its `decision_digest` and every
 `decision_ref` already issued for it are unchanged (`docs/row-preimage.md` §7).
 
+The Studio's ratify routes, `POST /drafts/{draft_id}/ratify` and the deprecated
+`POST /draft/{draft_id}/ratify`, now need a signed-in session and answer 401 without one.
+A session note no longer ratifies, and the ratify page shows no Ratify button until you
+sign in: run the Studio with `onedoor ui`. Receipts already sealed with a session note are
+unchanged: they keep `ratified_by_session`, and are never shown as a signed-in account's.
+
 ### Removed
 
 `python -m onedoor.studio`, deprecated in 0.15, is retired: it served the Studio without

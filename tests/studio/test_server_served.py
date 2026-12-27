@@ -30,6 +30,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from onedoor.guardrail import policy_loader  # noqa: E402
 from onedoor.guardrail.models import Bounds, Policy, Tier  # noqa: E402
 from onedoor.studio import server  # noqa: E402
+from tests.studio._signed_in import signed_in_client  # noqa: E402
 
 
 @pytest.fixture
@@ -51,6 +52,14 @@ def studio_client(tmp_path: Path) -> TestClient:
     with TestClient(app) as client:
         yield client
     state.close()
+
+
+@pytest.fixture
+def signed_in_studio_client(studio_client: TestClient) -> TestClient:
+    """A second app over the same stores, behind sign-in and the role gate, signed in as an
+    admin: the Studio as `onedoor ui` serves it."""
+    state = studio_client.app.state.studio
+    return signed_in_client(server.create_app(state), state)
 
 
 def test_the_index_page_renders_over_http(studio_client: TestClient) -> None:
@@ -462,29 +471,79 @@ def test_the_ceremony_is_a_page_before_it_is_an_action(studio_client: TestClient
     assert before == after, "reading the ceremony page ratified something"
 
 
-def test_ratifying_without_a_session_note_is_refused(studio_client: TestClient) -> None:
-    """The note is what the receipt records about who ratified; a blank one would seal a
-    receipt that says nothing."""
+def test_ratifying_without_a_signed_in_session_is_refused_even_with_a_note(
+    studio_client: TestClient,
+) -> None:
+    """onedoor 0.16: a session note no longer ratifies. Without a signed-in session the
+    ceremony answers 401 and applies nothing, whatever note is sent."""
     draft_id = _open_draft(studio_client)
+    enforcer = studio_client.app.state.studio.enforcer
+    sealed_before = enforcer.execute("SELECT COUNT(*) FROM ratifications").fetchone()[0]
     response = studio_client.post(
         f"/drafts/{draft_id}/ratify",
-        content=b"session=",
+        content=b"session=tester",
         headers={"content-type": "application/x-www-form-urlencoded"},
     )
-    assert response.status_code == 400
+    assert response.status_code == 401
     assert "Nothing was applied" in response.text
+    assert "signed-in session" in response.text
+    assert enforcer.execute("SELECT COUNT(*) FROM ratifications").fetchone()[0] == sealed_before
 
 
-def test_a_refused_ratification_answers_409_and_says_why(studio_client: TestClient) -> None:
+def test_the_ceremony_page_without_a_signed_in_session_offers_no_ratify(
+    studio_client: TestClient,
+) -> None:
+    """The page still shows what would be ratified, read-only, and offers no way to send a
+    ratification without a signed-in session."""
+    import html
+
+    from onedoor.studio import drafts
+
+    draft_id = _open_draft(studio_client)
+    page = studio_client.get(f"/drafts/{draft_id}/ratify")
+    assert page.status_code == 200
+    text = html.unescape(page.text)
+    assert "Ratifying needs a signed-in session" in text
+    assert drafts.IRREVERSIBLE in text
+    assert f'action="/drafts/{draft_id}/ratify"' not in text
+    assert 'name="session"' not in text
+
+
+def test_a_receipt_sealed_with_a_session_note_still_shows_it_after_c3(
+    studio_client: TestClient, signed_in_studio_client: TestClient
+) -> None:
+    """A receipt sealed with a session note, as a 0.15 store holds them, is unchanged from
+    0.16 on: its receipt page, signed in or not, shows the note it recorded and never
+    shows it as a signed-in account's."""
+    import html
+
+    state = studio_client.app.state.studio
+    draft_id = _open_draft(studio_client)
+    outcome = server.ratify_draft(state, draft_id, session="desk-1")
+    assert outcome.ratified, outcome.message
+    digest = outcome.receipt.sealed()["ratification_digest"]
+
+    for client in (studio_client, signed_in_studio_client):
+        page = client.get(f"/verify/{digest}")
+        assert page.status_code == 200
+        text = html.unescape(page.text)
+        assert '"ratified_by_session": "desk-1"' in text
+        assert '"ratified_by_user": null' in text
+        assert "signed in as" not in text
+
+
+def test_a_refused_ratification_answers_409_and_says_why(
+    signed_in_studio_client: TestClient,
+) -> None:
     """Status, media type and body are one statement. A refusal is not a server
     error and not a success -- the request was well-formed and the engine declined it.
     """
     from onedoor.guardrail import policy_loader
     from onedoor.guardrail.models import Bounds, Policy, Tier
 
-    draft_id = _open_draft(studio_client)
+    draft_id = _open_draft(signed_in_studio_client)
     policy_loader.upsert(
-        studio_client.app.state.studio.enforcer,
+        signed_in_studio_client.app.state.studio.enforcer,
         Policy(
             action_type="moved.the.base",
             tier=Tier.OBSERVE,
@@ -493,9 +552,9 @@ def test_a_refused_ratification_answers_409_and_says_why(studio_client: TestClie
             bounds=Bounds(strict_params=False),
         ),
     )
-    response = studio_client.post(
+    response = signed_in_studio_client.post(
         f"/drafts/{draft_id}/ratify",
-        content=b"session=tester",
+        content=b"",
         headers={"content-type": "application/x-www-form-urlencoded"},
     )
     assert response.status_code == 409

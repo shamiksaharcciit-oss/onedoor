@@ -996,24 +996,15 @@ def ceremony_body(view: drafts.DraftView, *, authenticated_user: str | None = No
         + _problems_block(view)
         + '<div class="panel"><h3>Confirm</h3>'
         + f'<p class="plain">{escape(drafts.IRREVERSIBLE)}</p>'
-        + f'<form method="post" action="/drafts/{escape(view.draft.draft_id)}/ratify">'
         + (
+            f'<form method="post" action="/drafts/{escape(view.draft.draft_id)}/ratify">'
             f'<p class="note">Ratifying as <code>{escape(authenticated_user)}</code>, '
             "recorded on the receipt as the authenticated principal.</p>"
+            '<button class="sealbtn" type="submit">Ratify</button></form>'
             if authenticated_user is not None
             else (
-                '<input name="session" required aria-label="Session note" '
-                'placeholder="who is ratifying (recorded on the receipt)">'
-            )
-        )
-        + '<button class="sealbtn" type="submit">Ratify</button></form>'
-        + (
-            ""
-            if authenticated_user is not None
-            else (
-                '<p class="note">The name given is recorded as '
-                "<code>ratified_by_session</code> on the receipt. It is what this store "
-                "knows, not an authenticated identity.</p>"
+                '<p class="note">Ratifying needs a signed-in session: run the Studio '
+                "with <code>onedoor ui</code>. Nothing can be ratified here.</p>"
             )
         )
         + "</div>"
