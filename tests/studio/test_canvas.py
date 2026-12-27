@@ -96,11 +96,11 @@ def test_a_hostname_is_refused_without_being_resolved() -> None:
 
 
 def test_there_is_no_flag_that_turns_the_refusal_off() -> None:
-    """`serve` calls the check unconditionally: an override IS the config drift.
+    """`_ux_entry.main` calls the check unconditionally: an override IS the config drift.
 
     Structural rather than textual. The AST is asked two things a string search cannot
     answer honestly: that the call is a **top-level statement of the function body**
-    rather than one branch of something, and that `serve` grew no parameter offering to
+    rather than one branch of something, and that `_ux_entry.main` grew no parameter offering to
     skip it. A future `if not insecure_allow_public:` fails here at the moment it is
     written.
     """
@@ -123,13 +123,15 @@ def test_there_is_no_flag_that_turns_the_refusal_off() -> None:
         )
 
     top_level = [stmt for stmt in func.body if calls_guard(stmt)]
-    assert len(top_level) == 1, "the bind refusal is not an unconditional statement of `serve`"
+    assert len(top_level) == 1, (
+        "the bind refusal is not an unconditional statement of `_ux_entry.main`"
+    )
     assert not isinstance(top_level[0], ast.If | ast.Try), (
         "the bind refusal is guarded — it must be unconditional"
     )
     names = {a.arg for a in func.args.args} | {a.arg for a in func.args.kwonlyargs}
     assert not (names & {"allow_public", "insecure", "force", "skip_bind_check"}), (
-        f"`serve` grew an override parameter: {sorted(names)}"
+        f"`_ux_entry.main` grew an override parameter: {sorted(names)}"
     )
 
 
