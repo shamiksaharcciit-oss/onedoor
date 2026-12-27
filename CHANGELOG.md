@@ -26,9 +26,9 @@ no key on file can get the key. `key_read` is shown only to the workflow's own r
 key. A spawn whose node is reversed before its first `permitted` response gets no key: the
 response says `"node_key_refused": "node_reversed"` instead, then and on every later read.
 
-`python -m tests.growth.serve_for_client` serves a real onedoor, on a temporary store with
-the console stand-in behind it, for a growth client's own tests. It is a test fixture, not
-a deployment.
+From a source checkout, `python -m tests.growth.serve_for_client` serves a real onedoor, on
+a temporary store with the console stand-in behind it, for a growth client's own tests. It
+is a test fixture, not a deployment.
 
 ### Changed
 

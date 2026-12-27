@@ -249,6 +249,10 @@ onedoor ui --db onedoor.db --studio-db studio.db --policies policies.yaml
 Open `http://127.0.0.1:8787`. `--db` must name the same file the service
 used above, and `--policies` the same `policies.yaml`.
 
+The first time, `onedoor ui` prints a one-time setup code in its terminal, and the
+page asks for that code alongside a name and password for the first admin account;
+`docs/DOGFOODING.md` walks through the rest.
+
 ![the live state, with caps](docs/img/studio-live-state.png)
 ![the history](docs/img/studio-history.png)
 
