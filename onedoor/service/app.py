@@ -202,6 +202,51 @@ def _refuse_overlapping_roles() -> None:
             )
 
 
+_ENV_KEY_ROLES = (
+    ("ONEDOOR_DECIDE_KEYS", "decide"),
+    ("ONEDOOR_ADMIN_KEYS", "admin"),
+    ("ONEDOOR_ENGAGE_KEYS", "engage"),
+)
+
+
+def _refuse_keys_held_in_two_places(state: EngineState) -> None:
+    """Each key holds exactly one role, counting the key store and grown nodes' keys too
+    (onedoor 0.16). `_refuse_overlapping_roles` compares the three environment lists with
+    each other only. A key made in `onedoor ui`'s key screen, or a grown node's key, is
+    shown once and can be copied into one of those lists; the routes accept it from both
+    places, so one value could propose an action and approve it. This runs after the key
+    store is open, and the service does not start when it finds one.
+
+    - A listed key that is the store's ACTIVE key of another role is refused. Listed in
+      the role it already holds there, it holds one role in two places, and is allowed.
+      A revoked stored key is ignored, as `KeyStore.check` ignores it.
+    - A key in ONEDOOR_ADMIN_KEYS or ONEDOOR_ENGAGE_KEYS that is a grown node's key is
+      refused: a node's key decides. In ONEDOOR_DECIDE_KEYS it is allowed: it holds the
+      one role it already had, and /v1/decide and /v1/report read the node binding from
+      the key itself wherever it was accepted, so it stays bound to its node.
+
+    The message names the stored key's id and role, or the node's workflow and id, so the
+    operator knows what to revoke; never a key, nor any part of one."""
+    problems: list[str] = []
+    for env_name, env_role in _ENV_KEY_ROLES:
+        for raw_key in sorted(_keys(env_name)):
+            stored = state.key_store.active_key_for(raw_key)
+            if stored is not None and stored.role != env_role:
+                problems.append(
+                    f"a key in {env_name} is also the key store's active {stored.role} key "
+                    f"{stored.key_id}"
+                )
+            if env_role != "decide":
+                binding = growth_gate.binding_for(state.conn, raw_key)
+                if binding is not None:
+                    problems.append(
+                        f"a key in {env_name} is also the key of grown node "
+                        f"{binding.node_id} in workflow {binding.workflow}"
+                    )
+    if problems:
+        raise RuntimeError("; ".join(problems) + "; each key must hold exactly one role")
+
+
 def require_admin(request: Request, authorization: str | None = Header(default=None)) -> str:
     token = _extract_bearer(authorization)
     if token in _keys("ONEDOOR_ADMIN_KEYS"):
@@ -685,6 +730,12 @@ def create_app(
         send_webhook=send_webhook,
         key_store_db=key_store_db,
     )
+    try:
+        _refuse_keys_held_in_two_places(state)
+    except RuntimeError:
+        state.key_store.close()
+        state.conn.close()
+        raise
     app = FastAPI(title="onedoor decision service", version="0.3.0")
     app.state.engine = state
 

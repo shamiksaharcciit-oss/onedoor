@@ -560,6 +560,32 @@ def test_a_node_key_claiming_another_node_is_refused_and_audited(dep: Deployment
     assert node != "n-somebodyelse0000"
 
 
+def test_a_node_key_also_listed_in_decide_keys_is_still_bound_to_its_node(
+    dep: Deployment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """onedoor 0.16's start-up check allows a grown node's key in ONEDOOR_DECIDE_KEYS:
+    a node's key decides, so the listing gives it no second role. It must not make it a
+    general decide key either. The route reads the binding from the key itself, wherever
+    the key was accepted, so a decide claiming another node is still refused."""
+    node, key = _node_with_key(dep)
+    monkeypatch.setenv("ONEDOOR_DECIDE_KEYS", f"{ENV_DECIDE},{key}")
+    restarted = TestClient(
+        create_app(
+            db_path=str(dep.db),
+            policies=str(dep.db.parent / "policies.yaml"),
+            key_store_db=str(dep.keys_db),
+        )
+    )
+    resp = restarted.post(
+        "/v1/decide",
+        json={"action_type": "doc.read", "params": {}, "node_id": "n-somebodyelse0000"},
+        headers=_h(key),
+    ).json()
+    assert (resp["decision"], resp["reason"]) == ("denied", "growth_node_binding_mismatch")
+    assert _refusal_audited(dep, "growth_node_binding_mismatch")
+    assert node != "n-somebodyelse0000"
+
+
 def test_a_quarantined_node_may_only_read_within_its_privilege(dep: Deployment) -> None:
     node, key = _node_with_key(dep)
     assert not _decide(dep, key, "doc.read", node)["reason"].startswith("growth_")

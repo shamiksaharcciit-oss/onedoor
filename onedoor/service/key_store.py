@@ -187,6 +187,22 @@ class KeyStore:
             ).fetchone()
         return row is not None
 
+    def active_key_for(self, raw_key: str) -> StoredKey | None:
+        """The ACTIVE key `raw_key` is, whatever its role, or None. Read fresh, like
+        `check()`. The service's start-up check uses it to find a key that an environment
+        list gives one role while this store gives it another (onedoor 0.16)."""
+        hash_hex = keys.verification_hash(raw_key, self._secret)
+        with self._check_lock:
+            row = self._conn.execute(
+                "SELECT * FROM service_keys WHERE hash_hex = ? AND revoked_at IS NULL",
+                (hash_hex,),
+            ).fetchone()
+        return None if row is None else _row_to_key(row)
+
+    def close(self) -> None:
+        """Close this store's connection: used when the service refuses to start."""
+        self._conn.close()
+
     @staticmethod
     def new_raw_key() -> str:
         """A fresh key. Generated before anything is written, so the caller can audit the

@@ -65,6 +65,14 @@ Before, nothing in the library could end the downstream server: it ran until the
 was garbage-collected or the process exited. `python -m onedoor.mcp.proxy` now closes its
 proxy when it stops.
 
+The service now also refuses to start when a key in `ONEDOOR_DECIDE_KEYS`,
+`ONEDOOR_ADMIN_KEYS` or `ONEDOOR_ENGAGE_KEYS` is an active key of another role in the key
+store, or when a key in `ONEDOOR_ADMIN_KEYS` or `ONEDOOR_ENGAGE_KEYS` is a grown node's
+key. Before, only the three environment lists were compared, so a key created in `onedoor
+ui` and also listed in the environment could hold two roles, for example propose an action
+and approve it. To start again, remove the key from the list or revoke the stored key; the
+message names it by its id.
+
 ## 0.15.0 — 2026-12-16
 
 ### Added
