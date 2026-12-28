@@ -73,6 +73,13 @@ ui` and also listed in the environment could hold two roles, for example propose
 and approve it. To start again, remove the key from the list or revoke the stored key; the
 message names it by its id.
 
+The service's growth routes no longer log a refusal for a request with no key, or with a
+key the service does not know. Before, every such 401 added a row to `growth_refusals`, an
+append-only table, so anyone who could reach the service could add rows that can never be
+removed. A refusal is now logged only for a key in one of the three environment lists, an
+active key in the key store, or a grown node's key. The answer, 401 `unauthorized`, is
+unchanged.
+
 ## 0.15.0 — 2026-12-16
 
 ### Added

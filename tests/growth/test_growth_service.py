@@ -288,8 +288,46 @@ def test_who_may_ask_and_the_403s(dep: Deployment) -> None:
     assert dep.grow("not-a-key").status_code == 401
     assert dep.events() == []
     refusals = dep.conn.execute("SELECT caller, status, reason FROM growth_refusals").fetchall()
-    assert len(refusals) == 7
+    assert len(refusals) == 5
     assert all("not-a-key" not in r["caller"] and ENV_DECIDE not in r["caller"] for r in refusals)
+
+
+def test_only_a_known_key_refused_is_logged(
+    dep: Deployment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """onedoor 0.16: a growth refusal row is written only for a key the service knows. No
+    key, a made-up key and a revoked key get their 401 and write nothing; a known key of
+    another role, from the key store or a key list, gets the same 401 and one row."""
+
+    def rows() -> list[Any]:
+        return dep.conn.execute(
+            "SELECT caller, status, reason FROM growth_refusals ORDER BY id"
+        ).fetchall()
+
+    revoked_stored, revoked = dep.store.insert_new_key(role="decide", label="old")
+    dep.store.revoke(revoked_stored.key_id)
+    missing = dep.client.post("/v1/growth/ingest/decide", json=_spawn())
+    assert (missing.status_code, missing.json()) == (401, {"reason": "unauthorized"})
+    for key in ("made-up-key", revoked):
+        resp = dep.grow(key)
+        assert (resp.status_code, resp.json()) == (401, {"reason": "unauthorized"})
+        assert dep.get("ingest-000000", key=key).status_code == 401
+    assert rows() == []
+
+    _stored, admin_key = dep.store.insert_new_key(role="admin", label="adm")
+    monkeypatch.setenv("ONEDOOR_ENGAGE_KEYS", "env-engage-key")
+    for key in (admin_key, "env-engage-key"):
+        resp = dep.grow(key)
+        assert (resp.status_code, resp.json()) == (401, {"reason": "unauthorized"})
+    got = rows()
+    assert [(r["status"], r["reason"]) for r in got] == [(401, "unauthorized")] * 2
+    assert all(r["caller"].startswith(key_fingerprint.PREFIX) for r in got)
+    assert got[0]["caller"] != got[1]["caller"]
+    assert all(admin_key not in r["caller"] and "env-engage" not in r["caller"] for r in got)
+
+    _node, node_key = _node_with_key(dep)
+    assert dep.grow(node_key).status_code == 403
+    assert [(r["status"], r["reason"]) for r in rows()][-1] == (403, "node_key_not_allowed")
 
 
 def test_a_node_key_is_refused_on_every_growth_route(dep: Deployment) -> None:

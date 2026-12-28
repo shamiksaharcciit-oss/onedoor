@@ -1250,7 +1250,9 @@ def create_app(
         threading.Thread(target=_growth_worker, name="onedoor-growth-sync", daemon=True).start()
 
     def _growth_refuse(workflow: str, caller: str, status: int, reason: str) -> JSONResponse:
-        """Refused before any check: logged, never written to the record."""
+        """Refused before any check: logged, never written to the record. Only a key the
+        service knows is logged (onedoor 0.16): a request with no key, or with a key it
+        does not know, gets its 401 from `_growth_unknown_caller` and writes nothing."""
         state.conn.execute(
             "INSERT INTO growth_refusals (workflow, caller, status, reason, created_at) "
             "VALUES (?,?,?,?,?)",
@@ -1261,12 +1263,28 @@ def create_app(
             body = {"state": "refused", "reason": reason}
         return JSONResponse(status_code=status, content=body)
 
+    def _growth_unknown_caller() -> JSONResponse:
+        """The 401 for no key, or a key the service does not know: the same answer a known
+        key gets, but no growth_refusals row, so an unauthenticated caller cannot add to an
+        append-only table (onedoor 0.16)."""
+        return JSONResponse(status_code=401, content={"reason": "unauthorized"})
+
+    def _growth_known_key(token: str) -> bool:
+        """A key in one of the service's key lists, or an active key of any role in its key
+        store. A revoked key is not one of them."""
+        if any(
+            token in _keys(env)
+            for env in ("ONEDOOR_DECIDE_KEYS", "ONEDOOR_ADMIN_KEYS", "ONEDOOR_ENGAGE_KEYS")
+        ):
+            return True
+        return state.key_store.active_key_for(token) is not None
+
     def _growth_caller(workflow: str, authorization: str | None) -> tuple[str, Any] | JSONResponse:
         """(the requester's principal name, the workflow's configuration), or the refusal.
         A key learns nothing about a workflow it cannot use: an unknown workflow and a key
         not scoped to it get the same answer."""
         if not authorization or not authorization.startswith("Bearer "):
-            return _growth_refuse(workflow, "(no key)", 401, "unauthorized")
+            return _growth_unknown_caller()
         token = authorization.removeprefix("Bearer ").strip()
         if growth_gate.binding_for(state.conn, token) is not None:
             return _growth_refuse(
@@ -1275,6 +1293,8 @@ def create_app(
         if not (
             token in _keys("ONEDOOR_DECIDE_KEYS") or state.key_store.check(token, role="decide")
         ):
+            if not _growth_known_key(token):
+                return _growth_unknown_caller()
             return _growth_refuse(workflow, state.principal(token), 401, "unauthorized")
         name = state.key_store.principal_for(token, role="decide")
         try:
