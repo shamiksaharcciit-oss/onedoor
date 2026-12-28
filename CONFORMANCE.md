@@ -222,5 +222,7 @@ second volume).
 
 Checked against onetrace-console 1.2.0, as released on PyPI, on 14 Dec 2026,
 with a virtual second volume; 6 of 7 walks run, E2 against the stand-in only.
+That check was made with onedoor 0.15.0. onedoor 0.16.0's additions to the growth
+interface, `key_read` and `node_key_refused`, are tested against the stand-in only.
 In 1.2.0 a person's answers were given from the command line (`onetrace-console
 admin growth decide`); console 1.3 adds screen B for them.
